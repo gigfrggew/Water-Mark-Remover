@@ -66,11 +66,11 @@ export async function bestFill(image: Pixels, mask: Mask, mark: Rect, paint: Pai
   const tiles = planTiles(mark, image).filter(({ target }) => holds(mask, target));
   for (let i = 0; i < tiles.length; i++) {
     signal?.throwIfAborted();
-    const { target, crop } = tiles[i], joins = joinsOf(image, mask, missing, target);
-    const { picture, hole } = shrink(image, missing, crop, joins);
+    const { target, crop } = tiles[i], shares = sharesOf(mask, missing, target);
+    const { picture, hole } = shrink(image, missing, crop);
     const painted = await paint(picture, hole, { signal, onStatus });
     signal?.throwIfAborted();
-    writeBack(image, mask, missing, tiles[i], joins, painted);
+    writeBack(image, missing, tiles[i], shares, painted);
     onProgress?.((i + 1) / tiles.length);
   }
 }
@@ -81,37 +81,37 @@ function holds(mask: Mask, r: Rect): boolean {
 }
 
 /**
- * Where a piece overlaps one already painted, both versions are mixed so no seam shows.
- * Gives the share of the new version for each such pixel, from 0 at the outer edge to 1.
+ * How much of the new version each pixel of a piece takes, from 0 to 1, and flags those pixels as missing.
+ * Where the piece overlaps one already painted, both versions are mixed so no seam shows.
  */
-function joinsOf(image: Pixels, mask: Mask, missing: Uint8Array, target: Rect): Map<number, number> {
-  const joins = new Map<number, number>();
-  for (let y = 0; y < target.height; y++) {
-    for (let x = 0; x < target.width; x++) {
-      const p = (target.y + y) * image.width + target.x + x;
-      if (mask.data[p] !== 255 || missing[p]) continue;
-      // Only the inner half is painted again. The outer half gives the AI something real to carry on from.
-      const inside = Math.min(target.x > 0 && x < OVERLAP ? x : OVERLAP, target.y > 0 && y < OVERLAP ? y : OVERLAP);
-      const share = Math.min(1, (inside - OVERLAP / 2) / (OVERLAP / 2));
-      if (share > 0) joins.set(p, share);
+function sharesOf(mask: Mask, missing: Uint8Array, target: Rect): Float32Array {
+  const shares = new Float32Array(target.width * target.height);
+  for (let y = 0, i = 0; y < target.height; y++) {
+    for (let x = 0, p = (target.y + y) * mask.width + target.x; x < target.width; x++, i++, p++) {
+      if (mask.data[p] !== 255) continue;
+      // Of an overlap, only the inner half is painted again. The outer half gives the AI something real to carry on from.
+      shares[i] = missing[p] ? 1 : Math.min(1, Math.max(0, Math.min(x, y) / (OVERLAP / 2) - 1));
+      if (shares[i]) missing[p] = 1;
     }
   }
-  return joins;
+  return shares;
 }
 
 /** Reads the square around a piece at the size the AI needs. Past the edge of the picture it is mirrored. */
-function shrink(image: Pixels, missing: Uint8Array, { x: left, y: top, size }: Tile['crop'], joins: Map<number, number>) {
+function shrink({ width, height, data }: Pixels, missing: Uint8Array, { x: left, y: top, size }: Tile['crop']) {
   const area = TILE * TILE, picture = new Float32Array(3 * area), hole = new Float32Array(area), step = size / TILE;
-  const columns = spans(left, step, image.width), rows = spans(top, step, image.height);
+  const across = spans(left, step, width), down = spans(top, step, height);
   for (let y = 0, i = 0; y < TILE; y++) {
     for (let x = 0; x < TILE; x++, i++) {
       let r = 0, g = 0, b = 0, total = 0;
-      for (const [sy, wy] of rows[y]) {
-        for (const [sx, wx] of columns[x]) {
-          const p = sy * image.width + sx, w = wx * wy;
+      for (let j = y * SPAN; j < (y + 1) * SPAN; j++) {
+        if (!down.share[j]) continue;
+        for (let k = x * SPAN; k < (x + 1) * SPAN; k++) {
+          const w = across.share[k] * down.share[j], p = down.at[j] * width + across.at[k];
+          if (!w) continue;
           // One missing pixel makes the whole spot a hole, or the watermark's colour would leak in.
-          if (missing[p] || joins.has(p)) { hole[i] = 1; continue; }
-          r += image.data[p * 4] * w; g += image.data[p * 4 + 1] * w; b += image.data[p * 4 + 2] * w; total += w;
+          if (missing[p]) { hole[i] = 1; continue; }
+          r += data[p * 4] * w; g += data[p * 4 + 1] * w; b += data[p * 4 + 2] * w; total += w;
         }
       }
       if (hole[i]) continue;
@@ -121,13 +121,20 @@ function shrink(image: Pixels, missing: Uint8Array, { x: left, y: top, size }: T
   return { picture, hole };
 }
 
+/** The most picture pixels under one of the AI's pixels, in one direction. */
+const SPAN = Math.ceil(WIDEST / TILE) + 1;
+
 /** For each of the AI's pixels, the picture pixels under it and how much of each. */
-function spans(start: number, step: number, length: number): [number, number][][] {
-  return Array.from({ length: TILE }, (_, i) => {
-    const from = i * step, to = from + step, out: [number, number][] = [];
-    for (let s = Math.floor(from); s < to - 1e-9; s++) out.push([mirror(start + s, length), Math.min(to, s + 1) - Math.max(from, s)]);
-    return out;
-  });
+function spans(start: number, step: number, length: number) {
+  const at = new Int32Array(TILE * SPAN), share = new Float32Array(TILE * SPAN);
+  for (let i = 0; i < TILE; i++) {
+    const from = i * step, to = from + step, first = Math.floor(from);
+    for (let k = 0; k < SPAN; k++) {
+      at[i * SPAN + k] = mirror(start + first + k, length);
+      share[i * SPAN + k] = Math.max(0, Math.min(to, first + k + 1) - Math.max(from, first + k));
+    }
+  }
+  return { at, share };
 }
 
 function mirror(at: number, length: number): number {
@@ -136,34 +143,35 @@ function mirror(at: number, length: number): number {
   return m < length ? m : round - m;
 }
 
-function writeBack(image: Pixels, mask: Mask, missing: Uint8Array, { target, crop }: Tile, joins: Map<number, number>, painted: Float32Array) {
+function writeBack({ width, data }: Pixels, missing: Uint8Array, { target, crop }: Tile, shares: Float32Array, painted: Float32Array) {
   const area = TILE * TILE, step = crop.size / TILE;
-  const columns = Array.from({ length: target.width }, (_, x) => curve((target.x + x - crop.x + 0.5) / step - 0.5));
-  for (let y = 0; y < target.height; y++) {
-    const row = curve((target.y + y - crop.y + 0.5) / step - 0.5);
-    for (let x = 0; x < target.width; x++) {
-      const p = (target.y + y) * image.width + target.x + x;
-      if (mask.data[p] !== 255) continue;
-      const share = missing[p] ? 1 : joins.get(p) ?? 0;
+  const across = curves(target.x - crop.x, target.width, step), down = curves(target.y - crop.y, target.height, step);
+  for (let y = 0, i = 0; y < target.height; y++) {
+    for (let x = 0, p = (target.y + y) * width + target.x; x < target.width; x++, i++, p++) {
+      const share = shares[i];
       if (!share) continue;
       for (let c = 0; c < 3; c++) {
         let value = 0;
-        for (const [sy, wy] of row) for (const [sx, wx] of columns[x]) value += painted[c * area + sy * TILE + sx] * wx * wy;
-        image.data[p * 4 + c] = value * share + image.data[p * 4 + c] * (1 - share);
+        for (let j = y * 4; j < y * 4 + 4; j++) {
+          if (!down.share[j]) continue;
+          const row = c * area + down.at[j] * TILE;
+          for (let k = x * 4; k < x * 4 + 4; k++) value += painted[row + across.at[k]] * across.share[k] * down.share[j];
+        }
+        data[p * 4 + c] = value * share + data[p * 4 + c] * (1 - share);
       }
-      image.data[p * 4 + 3] = 255;
+      data[p * 4 + 3] = 255;
       missing[p] = 0;
     }
   }
 }
 
-/** The AI's pixels to mix for a position between them. A Catmull-Rom curve, which stays sharper than a plain average. */
-function curve(at: number): [number, number][] {
-  const base = Math.floor(at), t = at - base;
-  if (t < 1e-6) return [[clamp(base), 1]];
-  return [
-    [clamp(base - 1), ((-t + 2) * t - 1) * t / 2], [clamp(base), ((3 * t - 5) * t * t + 2) / 2],
-    [clamp(base + 1), ((-3 * t + 4) * t + 1) * t / 2], [clamp(base + 2), (t - 1) * t * t / 2],
-  ];
+/** For each picture pixel, the four AI pixels to mix. A Catmull-Rom curve, which stays sharper than a plain average. */
+function curves(start: number, length: number, step: number) {
+  const at = new Int32Array(length * 4), share = new Float32Array(length * 4);
+  for (let i = 0; i < length; i++) {
+    const place = (start + i + 0.5) / step - 0.5, base = Math.floor(place), t = place - base;
+    const mix = [((2 - t) * t - 1) * t / 2, ((3 * t - 5) * t * t + 2) / 2, ((4 - 3 * t) * t + 1) * t / 2, (t - 1) * t * t / 2];
+    for (let k = 0; k < 4; k++) { at[i * 4 + k] = Math.min(TILE - 1, Math.max(0, base - 1 + k)); share[i * 4 + k] = mix[k]; }
+  }
+  return { at, share };
 }
-const clamp = (v: number) => Math.min(TILE - 1, Math.max(0, v));

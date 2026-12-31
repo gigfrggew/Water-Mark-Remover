@@ -10,5 +10,6 @@ export default defineConfig({
   // These let the AI use several processor cores where there is no graphics chip. The live site needs them too.
   server: { headers: ISOLATED },
   preview: { headers: ISOLATED },
-  test: { include: ['tests/unit/**/*.test.ts'] },
+  // One file at a time: some tests measure speed.
+  test: { include: ['tests/unit/**/*.test.ts'], fileParallelism: false },
 });

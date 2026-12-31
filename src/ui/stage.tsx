@@ -35,9 +35,9 @@ export function Stage(props: Props) {
     controller.current = c;
     return () => c.destroy();
   }, []);
-  // A new picture starts centred. Everything else only needs a redraw.
+  // A new picture starts centred. Other changes to what is shown need a redraw, and nothing else does: on a large photo each one is slow.
   useLayoutEffect(() => controller.current!.refit(), [props.picture]);
-  useLayoutEffect(() => controller.current!.redraw());
+  useLayoutEffect(() => controller.current!.redraw(), [props.cleaned, props.edits, props.tool, props.brushSize, props.split]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
