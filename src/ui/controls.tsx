@@ -1,5 +1,6 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import type { Mode } from '../engine/repair';
 import type { OutputType } from '../image/open';
 import { Icon, type IconName } from './icons';
 import type { Tool } from './stage';
@@ -44,7 +45,11 @@ interface MarkProps {
   brushSize: number; onBrushSize: (size: number) => void;
   canUndo: boolean; onUndo: () => void;
   canRedo: boolean; onRedo: () => void;
-  marked: boolean; busy: boolean; removing: boolean; onRemove: () => void;
+  marked: boolean; busy: boolean; removing: boolean; onRemove: () => void; onCancel: () => void;
+  /** Absent where the AI can't run, so there is nothing to choose. */
+  mode?: Mode; onMode: (mode: Mode) => void;
+  /** What is happening, or what pressing the button will do. */
+  hint: string;
 }
 
 /** When the button that was pressed is gone, gives keyboard users a new place to stand. Disabled buttons can't take it, so it waits for the work to end. */
@@ -75,10 +80,18 @@ export function MarkControls(p: MarkProps) {
           : <p class="hint">{p.tool === 'box' ? 'Drag across the watermark' : 'Drag to move the picture'}</p>}
       </div>
       <div class="finish">
-        <p class="hint" id="remove-hint">{p.marked ? 'Everything in red will be removed' : 'Mark the watermark first'}</p>
-        <button key="remove" type="button" class="primary remove" aria-describedby="remove-hint" disabled={!p.marked || p.busy} onClick={p.onRemove}>
-          {p.removing ? 'Removing…' : 'Remove watermark'}
-        </button>
+        <p class="hint" id="remove-hint">{p.hint}</p>
+        <div class="go">
+          {p.removing ? <button key="cancel" type="button" onClick={p.onCancel}>Cancel</button>
+            : p.mode && <fieldset key="mode" class="segments">
+              <legend class="sr-only">Repair with</legend>
+              <Choice group="mode" value="best" now={p.mode} onPick={p.onMode}><span>AI</span></Choice>
+              <Choice group="mode" value="fast" now={p.mode} onPick={p.onMode}><span>Fast</span></Choice>
+            </fieldset>}
+          <button key="remove" type="button" class="primary remove" aria-describedby="remove-hint" disabled={!p.marked || p.busy} onClick={p.onRemove}>
+            {p.removing ? 'Removing…' : 'Remove watermark'}
+          </button>
+        </div>
       </div>
     </>
   );
@@ -91,6 +104,8 @@ interface ResultProps {
   /** Absent where the device has no share sheet. */
   onShare?: () => void;
   onBack: () => void; onKeepCleaning: () => void;
+  /** How the picture was repaired and how long it took. */
+  note: string;
 }
 
 export function ResultControls(p: ResultProps) {
@@ -102,6 +117,7 @@ export function ResultControls(p: ResultProps) {
         <input type="range" aria-label="Compare before and after" min="0" max="100" value={Math.round(p.split * 100)}
           onInput={(e) => p.onSplit(e.currentTarget.valueAsNumber / 100)} />
       </label>
+      <p class="hint note">{p.note}</p>
       <fieldset class="segments">
         <legend class="sr-only">File type</legend>
         {p.formats.map((f) => <Choice key={f} group="format" value={f} now={p.format} onPick={p.onFormat}><span>{FORMATS[f]}</span></Choice>)}

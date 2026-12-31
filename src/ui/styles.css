@@ -88,7 +88,11 @@ header .control { border-color: transparent; background: none; }
 }
 .panel .finish { display: grid; gap: 4px; }
 .panel .row.finish { display: flex; gap: 8px; }
-.finish .hint { text-align: center; }
+.finish .hint, .note { text-align: center; }
+.go { display: flex; gap: 8px; }
+.go .segments { flex: none; }
+.go .choice { min-height: 44px; min-width: 48px; font-size: 14px; }
+.go .remove { flex: 1; padding: 0 8px; }
 
 .stage { position: absolute; inset: 0; overflow: hidden; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
@@ -115,6 +119,7 @@ dialog .row > button { min-height: 48px; }
   .editor { grid-template: 'head head' auto 'picture panel' minmax(0, 1fr) / minmax(0, 1fr) 300px; }
   .panel { gap: 16px; padding: 16px; }
   .panel .finish { gap: 8px; }
+  .go { flex-direction: column; }
   .tools { flex-direction: column; }
   .tools .choice { flex: none; flex-direction: row; justify-content: flex-start; gap: 10px; min-height: 44px; padding: 0 12px; font-size: 15px; }
   .tools kbd { display: block; margin-left: auto; font-size: 13px; opacity: 0.8; }

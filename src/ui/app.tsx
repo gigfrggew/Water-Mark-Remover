@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { NothingToRepairFrom } from '../engine/repair';
+import { detectCapabilities } from '../device/capabilities';
+import { AI_MEGABYTES, aiIsStored } from '../engine/lama';
+import { NothingToRepairFrom, type AiStatus, type AiUnavailable, type Mode } from '../engine/repair';
 import type { Edit } from '../masks/edits';
 import { add, emptyHistory, redo, undo } from '../masks/history';
 import { checkFile, OpenError, openImage, type OpenFailure, type Opened, type OutputType } from '../image/open';
@@ -15,6 +17,12 @@ const OPEN_PROBLEMS: Record<OpenFailure, string> = {
   'too-large': 'That picture is too large for this app. The limit is 50 megapixels.',
   'too-large-here': "This device can't hold a picture that large. Try a smaller copy of it.",
 };
+const FALLBACK: Record<AiUnavailable['reason'], string> = {
+  download: "The AI couldn't be downloaded, so Fast mode was used. Check your connection, then go back to marks to try again.",
+  device: "The AI couldn't run on this device, so Fast mode was used instead.",
+};
+const percent = (share: number) => `${Math.floor(share * 100)}%`;
+const seconds = (ms: number) => (ms < 950 ? 'under a second' : ms < 59_500 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round(ms / 1000) % 60} s`);
 const NOTICE = 'Only edit content you own or have permission to edit.';
 const TOOL_KEYS: Record<string, Tool> = { r: 'box', b: 'brush', e: 'eraser', h: 'move' };
 
@@ -47,6 +55,13 @@ export function App() {
   const [dropping, setDropping] = useState(false);
   const encoded = useRef<{ from: HTMLCanvasElement; type: OutputType; blob: Blob } | null>(null);
   const working = useRef(false);
+  const [canUseAi, setCanUseAi] = useState(false);
+  const [aiStored, setAiStored] = useState(true);
+  const [mode, setMode] = useState<Mode>('best');
+  const [ai, setAi] = useState<AiStatus | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [note, setNote] = useState('');
+  const canceller = useRef<AbortController | null>(null);
 
   const dirty = unsaved || history.done.length > 0 && history.done !== savedMarks;
 
@@ -60,7 +75,7 @@ export function App() {
       await painted();
       await job();
     } catch (error) {
-      setProblem(explain(error));
+      if ((error as Error).name !== 'AbortError') setProblem(explain(error));
     } finally {
       working.current = false;
       setBusy(null);
@@ -85,14 +100,39 @@ export function App() {
   const offer = (file: File) => dirty ? run('open', async () => { await checkFile(file); setWaiting(file); }, whyNotOpened) : open(file);
 
   const remove = () => run('remove', async () => {
-    const result = await removeMarked(picture!.canvas, history.done);
-    setCleaned(result);
+    const stop = canceller.current = new AbortController(), began = performance.now();
+    let usedAi = false, fellBack: AiUnavailable | null = null;
+    setProgress(0);
+    try {
+      const result = await removeMarked(picture!.canvas, history.done, {
+        mode: canUseAi ? mode : 'fast', signal: stop.signal, onProgress: setProgress,
+        onStatus: (status) => { setAi(status); if (status.step === 'paint') usedAi = true; },
+        onFallback: (why) => { fellBack = why; usedAi = false; setAi(null); console.warn('Fast mode took over from the AI.', why.reason, why.cause); },
+      });
+      setCleaned(result);
+      setNote(`Repaired ${usedAi ? 'with AI ' : fellBack ? 'in Fast mode ' : ''}in ${seconds(performance.now() - began)}`);
+      if (fellBack) setProblem(FALLBACK[(fellBack as AiUnavailable).reason]);
+    } finally {
+      canceller.current = null;
+      setAi(null);
+      aiIsStored().then(setAiStored);
+    }
     setSplit(0.5);
     setUnsaved(true);
   }, (e) =>
     e instanceof NothingToRepairFrom ? 'The mark covers the whole picture, so there is nothing left to rebuild it from. Mark only the watermark.'
     : e instanceof NothingMarked ? 'Nothing is marked on the picture. Mark the watermark, then try again.'
     : 'This device ran out of memory for that picture. Close other tabs or apps and try again.');
+
+  /** The line above the main button: what will happen, or what is happening. */
+  const hint = busy === 'remove'
+    ? !ai ? 'Working on it'
+      : ai.step === 'download' ? `Loading the AI, ${percent(ai.done)}`
+      : ai.step === 'prepare' ? 'Getting the AI ready. This can take a minute'
+      : progress ? `AI is repairing, ${percent(progress)}` : 'AI is repairing'
+    : !history.done.length ? 'Mark the watermark first'
+    : canUseAi && mode === 'best' && !aiStored ? `First use downloads the AI once (${AI_MEGABYTES} MB)`
+    : 'Everything in red will be removed';
 
   function backToMarks() {
     release(cleaned);
@@ -125,7 +165,11 @@ export function App() {
     // Browsers only open the share sheet soon after a tap. By now the file is ready, so a second tap works.
     (e as Error).name === 'NotAllowedError' ? 'The picture is ready now. Tap Share again.' : "The picture couldn't be shared. Use Save image instead.");
 
-  useEffect(() => { outputTypes().then(setFormats); }, []);
+  useEffect(() => {
+    outputTypes().then(setFormats);
+    detectCapabilities().then(({ ai }) => setCanUseAi(ai !== 'none'));
+    aiIsStored().then(setAiStored);
+  }, []);
 
   // These listen on the whole page, and always need the newest state.
   const actions = { offer, undo: () => cleaned ? backToMarks() : setHistory(undo), redo: () => { if (!cleaned) setHistory(redo); }, setTool, setBrushSize };
@@ -150,6 +194,7 @@ export function App() {
       if (file && !blocked()) { e.preventDefault(); latest.current.offer(file); }
     });
     on('keydown', (e) => {
+      if (e.key === 'Escape') canceller.current?.abort();
       if (blocked()) return;
       const key = e.key.toLowerCase(), command = e.ctrlKey || e.metaKey, go = latest.current;
       if (command && key === 'z') { e.preventDefault(); e.shiftKey ? go.redo() : go.undo(); }
@@ -203,12 +248,13 @@ export function App() {
       <section class="panel" aria-label={cleaned ? 'Result' : 'Marking tools'}>
         {cleaned
           ? <ResultControls split={split} onSplit={setSplit} formats={formats} format={format} onFormat={setFormat} busy={!!busy} preparing={busy === 'save'}
-              onSave={save} onShare={canShare() ? sendToApp : undefined} onBack={backToMarks} onKeepCleaning={keepCleaning} />
+              onSave={save} onShare={canShare() ? sendToApp : undefined} onBack={backToMarks} onKeepCleaning={keepCleaning} note={note} />
           : <MarkControls tool={tool} onTool={setTool} brushSize={brushSize} onBrushSize={setBrushSize}
               canUndo={!busy && history.done.length > 0} onUndo={actions.undo} canRedo={!busy && history.undone.length > 0} onRedo={actions.redo}
-              marked={history.done.length > 0} busy={!!busy} removing={busy === 'remove'} onRemove={remove} />}
+              marked={history.done.length > 0} busy={!!busy} removing={busy === 'remove'} onRemove={remove} onCancel={() => canceller.current?.abort()}
+              mode={canUseAi ? mode : undefined} onMode={setMode} hint={hint} />}
       </section>
-      <p class="sr-only" role="status">{cleaned ? 'Watermark removed. Compare it, then save.' : ''}</p>
+      <p class="sr-only" role="status">{cleaned ? `Watermark removed. ${note}. Compare it, then save.` : ai?.step === 'prepare' ? 'Getting the AI ready.' : ai?.step === 'paint' ? 'AI is repairing.' : ''}</p>
       {waiting && <ReplaceDialog onKeep={() => setWaiting(null)} onReplace={() => { const next = waiting; setWaiting(null); open(next); }} />}
     </main>
   );
