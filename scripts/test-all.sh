@@ -12,9 +12,7 @@ node node_modules/vite/bin/vite.js --port 5199 --strictPort > /dev/null 2>&1 & d
 trap 'kill $built $dev 2>/dev/null' EXIT
 for _ in $(seq 40); do curl -sf localhost:5198 > /dev/null && curl -sf localhost:5199 > /dev/null && break; sleep 0.25; done
 curl -sf localhost:5198 > /dev/null || { cat test-results/logs/preview.log; exit 1; }
-npx playwright test editor image --workers=2 --output=test-results/a --reporter=line > test-results/logs/editor.log 2>&1 & a=$!
-npx playwright test layout worst-case --workers=2 --output=test-results/b --reporter=line > test-results/logs/layout.log 2>&1 & b=$!
-status=0
-for p in $a $b; do wait "$p" || status=1; done
-grep -hE '^\s+[0-9]+ (passed|failed|flaky|did not run)|Tests ' test-results/logs/{unit,editor,layout}.log
+# Three browsers at once. A fourth makes an 8 GB computer slower, not faster.
+status=0; npx playwright test --workers=3 --output=test-results/browser --reporter=line > test-results/logs/browser.log 2>&1 || status=1
+grep -hE '^\s+[0-9]+ (passed|failed|flaky|did not run)|Tests ' test-results/logs/{unit,browser}.log
 exit $((status || unit))
