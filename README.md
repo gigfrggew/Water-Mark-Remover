@@ -18,7 +18,9 @@ Only edit content you own or have permission to edit.
 
 The AI downloads once (41 MB), the first time a mark needs it, then stays on the device. Plain backgrounds never need it. It runs on the graphics chip, or on the processor where that isn't possible. If it can't run or download, Fast mode steps in and the app says why.
 
-**Known limits:** very large marks can still show. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
+**Tip:** for big text, brush over just the letters instead of drawing one box around them. The AI then sees the picture between the letters and repairs it much better. Cover each letter fully: any bit left out stays and can spread.
+
+**Known limits:** one box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 
 ## Run it
 
