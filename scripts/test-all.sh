@@ -13,6 +13,6 @@ trap 'kill $built $dev 2>/dev/null' EXIT
 for _ in $(seq 40); do curl -sf localhost:5198 > /dev/null && curl -sf localhost:5199 > /dev/null && break; sleep 0.25; done
 curl -sf localhost:5198 > /dev/null || { cat test-results/logs/preview.log; exit 1; }
 # Three browsers at once. A fourth makes an 8 GB computer slower, not faster.
-status=0; npx playwright test --workers=3 --output=test-results/browser --reporter=line > test-results/logs/browser.log 2>&1 || status=1
+status=0; npx playwright test --project=modules --project=app --workers=3 --output=test-results/browser --reporter=line > test-results/logs/browser.log 2>&1 || status=1
 grep -hE '^\s+[0-9]+ (passed|failed|flaky|did not run)|Tests ' test-results/logs/{unit,browser}.log
 exit $((status || unit))

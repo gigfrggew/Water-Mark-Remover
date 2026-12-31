@@ -60,7 +60,7 @@ export async function textureFill(levels: Level[], pace: Pace, onProgress: (done
 }
 
 /** The share of pixels around the mark that differ clearly from their neighbours. */
-function detailAround({ width, height, colour, known, wanted }: Level): number {
+export function detailAround({ width, height, colour, known, wanted }: Level): number {
   const near = grow(wanted, width, height, 10);
   let detailed = 0, n = 0;
   for (let y = 1; y < height - 1; y++) {

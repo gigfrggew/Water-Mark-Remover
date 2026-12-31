@@ -48,7 +48,7 @@ export function surroundings(r: Rect, { width, height }: { width: number; height
   return { x, y, width: Math.min(width, r.x + r.width + margin) - x, height: Math.min(height, r.y + r.height + margin) - y };
 }
 
-function readLevel(image: Pixels, mask: Mask, area: Rect): Level {
+export function readLevel(image: Pixels, mask: Mask, area: Rect): Level {
   const { width, height } = area;
   const colour = new Float32Array(width * height * DEPTH), known = new Uint8Array(width * height), wanted = new Uint8Array(width * height);
   for (let y = 0, i = 0; y < height; y++) {

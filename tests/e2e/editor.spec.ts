@@ -17,7 +17,9 @@ test('open, mark, remove and save a full-size picture', async ({ page }) => {
 for (const how of ['drop', 'paste'] as const) {
   test(`a picture can be opened by ${how}`, async ({ page }) => {
     await page.goto('/');
-    await page.evaluate(({ how, b64 }) => {
+    await page.evaluate(async ({ how, b64 }) => {
+      // The app starts listening just after it first appears. No person is quicker than that, but a test is.
+      await new Promise<void>((ready) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ready))));
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), data = new DataTransfer();
       data.items.add(new File([bytes], 'a.png', { type: 'image/png' }));
       document.body.dispatchEvent(how === 'drop'
@@ -235,4 +237,32 @@ test('touching or clicking the picture does not draw a keyboard frame around it'
   expect(await frame()).toBe('none');
   await page.keyboard.press('ArrowLeft');
   expect(await frame()).toBe('solid');
+});
+
+test('the picture is redrawn after every change to it, by any route', async ({ page }) => {
+  await openPicture(page);
+  const seen = (x: number, y: number) => stage(page).evaluate((c: HTMLCanvasElement, [px, py]) =>
+    [...c.getContext('2d')!.getImageData(Math.round(px * devicePixelRatio), Math.round(py * devicePixelRatio), 1, 1).data], [x, y]);
+  const box = (await stage(page).boundingBox())!, at = await spot(page, 240, 155), logo = [at.x - box.x, at.y - box.y] as const;
+  const clean = await seen(...logo);
+  await markLogo(page);
+  await expect.poll(() => seen(...logo)).not.toEqual(clean); // red film
+  const marked = await seen(...logo);
+  await page.mouse.move(box.x + 2, box.y + 2);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => seen(...logo)).toEqual(clean);
+  await page.keyboard.press('Control+y');
+  await expect.poll(() => seen(...logo)).toEqual(marked);
+  await removeButton(page).click();
+  const slider = page.getByRole('slider', { name: 'Compare before and after' });
+  await slider.fill('100'); // all "before"
+  await expect.poll(() => seen(...logo)).toEqual(clean);
+  await slider.fill('0'); // all "after"
+  await expect.poll(() => seen(...logo)).not.toEqual(clean);
+  const corner = [box.width / 2 - 170, box.height / 2 - 110] as const, outside = await seen(...corner); // just off the picture
+  await button(page, 'Zoom in').click();
+  await expect.poll(() => seen(...corner)).not.toEqual(outside);
+  await button(page, 'Back to marks').click();
+  await button(page, 'Fit to screen').click();
+  await expect.poll(() => seen(...logo)).toEqual(marked);
 });

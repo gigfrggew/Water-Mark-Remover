@@ -4,7 +4,9 @@ A lightweight web app that removes watermarks, logos, date stamps and text from 
 
 Only edit content you own or have permission to edit.
 
-**Status:** Phase 1 of 7 is built and passes its automated tests. It is waiting for its hands-on test, and has not been tried on a real phone yet. Offline use, installing and video are later phases.
+**Status:** Phases 1 (editor) and 2 (AI repair) of 7 are done. Offline use, installing and video are later phases.
+
+**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, in simple words.
 
 ## What works now
 
@@ -13,21 +15,27 @@ Only edit content you own or have permission to edit.
 - Zoom and pan by mouse, touch or keyboard, with a magnifier under your finger
 - Compare before and after, then save as PNG, JPG or WebP
 - Layouts for phones, tablets and computers, in portrait and landscape
+- Repair with **AI**, which paints what was behind the mark, or **Fast**, which copies matching texture from the picture
+- See progress and the time taken, and cancel at any moment
 
-The app fills smooth areas from their edges and rebuilds textured areas, such as grass or stones, by copying matching texture from the same picture.
+The AI downloads once (41 MB), the first time a mark needs it, then stays on the device. Plain backgrounds never need it. It runs on the graphics chip, or on the processor where that isn't possible. If it can't run or download, Fast mode steps in and the app says why.
 
-**Known limit:** a large mark over a one-of-a-kind shape (a door, a flower, a face) comes off, but the repair can be visible. The AI model in Phase 2 is meant to fix that.
+**Tip:** for big text, brush over just the letters instead of drawing one box around them. The AI then sees the picture between the letters and repairs it much better. Cover each letter fully: any bit left out stays and can spread.
+
+**Known limits:** one box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 
 ## Run it
 
 You need [Node.js](https://nodejs.org) 22.12 or newer (not 23 or 25), Git and Google Chrome.
 
 ```
-git clone -b phase-1-editor https://github.com/gigfrggew/Water-Mark-Remover.git
+git clone https://github.com/gigfrggew/Water-Mark-Remover.git
 cd Water-Mark-Remover
 npm ci
 npm run dev
 ```
+
+The first run also downloads the AI model (37 MB) and prepares it, which takes a minute or two.
 
 Open the address it prints. For the finished build, use `npm run build` and then `npm run preview`.
 
@@ -36,7 +44,8 @@ Open the address it prints. For the finished build, use `npm run build` and then
 | Command | What it does |
 |---|---|
 | `npm test` | Unit tests |
-| `npm run test:e2e` | Browser tests, using your installed Chrome |
+| `npm run test:e2e` | Browser tests, using your installed Chrome and a stand-in for the AI |
+| `npm run test:ai` | One repair with the real AI. Run `npm run build` first |
 | `bash scripts/test-all.sh` | Build, unit tests and browser tests (use Git Bash on Windows) |
 
 Stop any running `npm run preview` before the browser tests: Vite allows one preview per project. Some unit tests measure speed, so a busy computer can make them fail.
@@ -46,37 +55,24 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 | Folder | Contents |
 |---|---|
 | `src/engine` | The repair itself. Everything goes through `repair()` in `repair.ts` |
+| `src/models` | Downloading the AI, checking it and keeping it on the device |
+| `src/device` | What this device can do |
 | `src/masks` | Marks, undo history, and splitting marks into areas |
 | `src/image` | Opening, cleaning and saving pictures |
 | `src/ui` | The screens, drawing and gestures |
+| `scripts` | `prepare-ai.mjs` gets the AI ready to serve; `simplify-model.mjs` makes it load faster |
 | `tests` | Unit tests, browser tests and generated test pictures |
-| `docs/superpowers` | [The full plan](docs/superpowers/specs/2026-12-31-watermark-remover-design.md) and [the Phase 1 task list](docs/superpowers/plans/2026-12-31-phase-1-editor.md) |
+| `docs/superpowers` | [The full plan](docs/superpowers/specs/2026-12-31-watermark-remover-design.md) and [the Phase 1 task list](docs/superpowers/plans/2026-12-31-phase-1-editor.md), and [the Phase 2 one](docs/superpowers/plans/2026-12-31-phase-2-ai-repair.md) |
 
 ## Carry on from here
 
-Work is on the branch `phase-1-editor`. `main` holds only the plan until Phase 1 passes. Each phase starts only after the one before it has been tested by hand and approved.
+`main` holds the approved Phases 1 and 2. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**1. Finish Phase 1 by testing it**
-
-- [ ] Open three of your own pictures: by click, by drag and by paste
-- [ ] Mark a logo with the box and the brush, then undo and redo
-- [ ] Remove a logo on a plain background
-- [ ] Check that the saved picture has the same width and height
-- [ ] On a phone, in portrait and landscape: open, zoom, mark and save
-
-For the phone, run `npm run build`, then `npm run preview -- --host`, and open the Network address on the same Wi-Fi. Share stays hidden there because browsers only allow it on HTTPS.
-
-**2. When it passes:** merge `phase-1-editor` into `main` and tag it.
-
-**3. Then Phase 2, the AI repair.** Agree the downloads first: `onnxruntime-web` 1.31.x and the 37 MB model `lama_int4_int8_r4.onnx` from `othytenk/lama-int4-int8` (Apache 2.0). Notes from the research:
-
-- Import the WebGPU build of `onnxruntime-web`. The default build has a Slice bug that breaks this model.
-- The model works on 512 x 512 pictures and needs the session option `session.disable_quant_qdq = "1"`.
-- Expected SHA-256: `4e3b78a253eb4abf21896811c928ffa91214b916e5d6ced24cecdd7999b4aaa1`
-- Cloudflare Pages allows 25 MiB per file, so the model must be stored in parts.
+**Next is Phase 3, offline and installable.** The AI is already kept on the device; the page itself is not yet.
 
 **Left for later**
 
+- The live site must send the two `Cross-Origin` headers in `vite.config.ts`, or the AI is slower without a graphics chip.
 - Saved pictures lose hidden details such as date and location, and wide-colour photos are saved as standard colour.
 - On iPhone, Save image downloads the file and Share is the second button. The plan wanted the share sheet first.
 - Not yet run in Safari or Firefox.
