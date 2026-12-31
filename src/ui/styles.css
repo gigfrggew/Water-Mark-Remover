@@ -55,6 +55,7 @@ kbd { display: none; font: inherit; }
 .row > .hint { padding-left: 4px; }
 .even > * { flex: 1; padding: 0 8px; }
 .size { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 4px; font-size: 14px; }
+.compare { flex: none; }
 input[type='range'] { flex: 1; min-width: 60px; width: 100%; height: 44px; margin: 0; accent-color: var(--ink); cursor: pointer; touch-action: none; }
 
 /* Start */
@@ -126,6 +127,7 @@ dialog .row > button { min-height: 48px; }
   .tools kbd { display: none; }
   .welcome { gap: 8px; }
 }
+@media (pointer: coarse) { .mouse-only { display: none; } }
 @media (hover: hover) and (pointer: fine) {
   button:hover:not(:disabled, .primary), .control:hover:not(.primary, :has(:checked)) { background: var(--fill); }
 }

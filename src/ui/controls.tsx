@@ -93,10 +93,9 @@ export function ResultControls(p: ResultProps) {
   useEffect(() => { if (document.activeElement === document.body) save.current?.focus({ preventScroll: true }); }, []);
   return (
     <>
-      <label class="size compare"><span>After</span>
+      <label class="size compare"><span>Compare</span>
         <input type="range" aria-label="Compare before and after" min="0" max="100" value={Math.round(p.split * 100)}
           onInput={(e) => p.onSplit(e.currentTarget.valueAsNumber / 100)} />
-        <span>Before</span>
       </label>
       <fieldset class="segments">
         <legend class="sr-only">File type</legend>

@@ -168,7 +168,7 @@ export function App() {
         <h1>Watermark Remover</h1>
         <p>Paint over a logo or text and it is removed. Your picture stays on this device.</p>
         <FileButton label="Choose an image" class="primary" onFile={offer}>{busy ? 'Opening…' : 'Choose an image'}</FileButton>
-        <p class="hint">Or drop or paste one here. JPG, PNG or WebP.</p>
+        <p class="hint"><span class="mouse-only">Or drop or paste one here. </span>JPG, PNG or WebP.</p>
         {alert}
       </div>
       <p class="hint notice">{NOTICE}</p>
