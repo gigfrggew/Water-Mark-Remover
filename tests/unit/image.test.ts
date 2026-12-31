@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { sniffType } from '../../src/image/open';
+import { looksComplete, sniffType } from '../../src/image/open';
 import { outputName } from '../../src/image/save';
+import { png } from '../fixtures/files';
 
 const bytes = (...b: number[]) => new Uint8Array([...b, ...new Array(16).fill(0)]);
 const text = (s: string) => new TextEncoder().encode(s);
@@ -28,4 +29,28 @@ describe('saved file name', () => {
     ['', 'image/png', 'image-clean.png'],
     ['photo-clean.png', 'image/png', 'photo-clean.png'],
   ] as const)('%s as %s becomes %s', (name, type, want) => expect(outputName(name, type)).toBe(want));
+});
+
+describe('cut-off files are spotted, because browsers open them as blank pictures', () => {
+  const whole = png(4, 4, () => [1, 2, 3, 255]);
+  test('PNG', () => {
+    expect(looksComplete(whole, 'image/png')).toBe(true);
+    expect(looksComplete(Buffer.concat([whole, Buffer.from('extra data after the end')]), 'image/png')).toBe(true);
+    expect(looksComplete(whole.subarray(0, whole.length - 12), 'image/png')).toBe(false);
+    expect(looksComplete(whole.subarray(0, 40), 'image/png')).toBe(false);
+  });
+  test('JPG: headers with no picture data are damaged, but a missing end marker is allowed', () => {
+    const start = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1], scan = [0xff, 0xda, 0, 3, 1];
+    expect(looksComplete(new Uint8Array([...start, ...scan, 7, 7, 7]), 'image/jpeg')).toBe(true);
+    expect(looksComplete(new Uint8Array([...start, ...scan]), 'image/jpeg')).toBe(false);
+    expect(looksComplete(new Uint8Array(start), 'image/jpeg')).toBe(false);
+    // Padding bytes between headers are legal, and unusual headers are left for the browser to judge.
+    expect(looksComplete(new Uint8Array([...start, 0xff, 0xff, ...scan, 7]), 'image/jpeg')).toBe(true);
+    expect(looksComplete(new Uint8Array([...start, 0, 0, 0, 0, 0, 0]), 'image/jpeg')).toBe(true);
+  });
+  test('WebP: shorter than its own stated length is damaged', () => {
+    const webp = (stated: number) => new Uint8Array([0x52, 0x49, 0x46, 0x46, stated, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2]);
+    expect(looksComplete(webp(6), 'image/webp')).toBe(true);
+    expect(looksComplete(webp(90), 'image/webp')).toBe(false);
+  });
 });
