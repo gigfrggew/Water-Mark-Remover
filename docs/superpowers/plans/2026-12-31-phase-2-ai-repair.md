@@ -19,12 +19,12 @@
 
 ## Tasks
 
-- [ ] **Files:** `scripts/prepare-ai.mjs` fetches the model, checks its SHA-256, simplifies it, and writes 8 MiB parts to `public/ai/`.
-- [ ] **Store:** `src/models/store.ts` downloads parts with progress, checks each one, keeps good ones, and resumes after an interruption.
-- [ ] **Tiles:** `src/engine/best-fill.ts` crops around the mark, cuts large marks into overlapping tiles and blends them.
-- [ ] **AI worker:** `src/engine/lama.ts` and `lama-worker.ts`: graphics chip first, then processor. Cancel ends it at once. It closes after two idle minutes to free memory.
-- [ ] **Screen:** choice of AI or Fast, progress, Cancel, time taken, and a plain message when Fast mode had to step in.
-- [ ] **Checks:** all Phase 1 tests, new unit and browser tests with a stand-in AI, and one run with the real AI.
+- [x] **Files:** `scripts/prepare-ai.mjs` fetches the model, checks its SHA-256, simplifies it, and writes 8 MiB parts to `public/ai/`.
+- [x] **Store:** `src/models/store.ts` downloads parts with progress, checks each one, keeps good ones, and resumes after an interruption.
+- [x] **Tiles:** `src/engine/best-fill.ts` crops around the mark, cuts large marks into overlapping tiles and blends them.
+- [x] **AI worker:** `src/engine/lama.ts` and `lama-worker.ts`: graphics chip first, then processor. Cancel ends it at once. It closes after two idle minutes to free memory.
+- [x] **Screen:** choice of AI or Fast, progress, Cancel, time taken, and a plain message when Fast mode had to step in.
+- [x] **Checks:** all Phase 1 tests, new unit and browser tests with a stand-in AI, and one run with the real AI.
 
 ## Decisions
 

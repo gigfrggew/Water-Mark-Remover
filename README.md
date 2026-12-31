@@ -4,7 +4,9 @@ A lightweight web app that removes watermarks, logos, date stamps and text from 
 
 Only edit content you own or have permission to edit.
 
-**Status:** Phase 1 of 7 is done. Phase 2 (AI repair) is built and waiting for its hands-on test. Offline use, installing and video are later phases.
+**Status:** Phases 1 (editor) and 2 (AI repair) of 7 are done. Offline use, installing and video are later phases.
+
+**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, in simple words.
 
 ## What works now
 
@@ -27,7 +29,7 @@ The AI downloads once (41 MB), the first time a mark needs it, then stays on the
 You need [Node.js](https://nodejs.org) 22.12 or newer (not 23 or 25), Git and Google Chrome.
 
 ```
-git clone -b phase-2-ai-repair https://github.com/gigfrggew/Water-Mark-Remover.git
+git clone https://github.com/gigfrggew/Water-Mark-Remover.git
 cd Water-Mark-Remover
 npm ci
 npm run dev
@@ -64,19 +66,9 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 
 ## Carry on from here
 
-Work is on the branch `phase-2-ai-repair`. `main` holds the approved Phase 1. Each phase starts only after the one before it has been tested by hand and approved.
+`main` holds the approved Phases 1 and 2. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**1. Test Phase 2**
-
-- [ ] Logos on a textured background, text over a photo, and one large mark
-- [ ] The result looks natural and the rest of the picture is unchanged
-- [ ] The repair time is acceptable
-- [ ] The second repair doesn't download the AI again
-- [ ] Cancel works while the AI is busy
-
-**2. When it passes:** merge `phase-2-ai-repair` into `main` and tag it.
-
-**3. Then Phase 3, offline and installable.** The AI is already kept on the device; the page itself is not yet.
+**Next is Phase 3, offline and installable.** The AI is already kept on the device; the page itself is not yet.
 
 **Left for later**
 

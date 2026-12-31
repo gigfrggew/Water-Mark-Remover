@@ -17,7 +17,9 @@ test('open, mark, remove and save a full-size picture', async ({ page }) => {
 for (const how of ['drop', 'paste'] as const) {
   test(`a picture can be opened by ${how}`, async ({ page }) => {
     await page.goto('/');
-    await page.evaluate(({ how, b64 }) => {
+    await page.evaluate(async ({ how, b64 }) => {
+      // The app starts listening just after it first appears. No person is quicker than that, but a test is.
+      await new Promise<void>((ready) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ready))));
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), data = new DataTransfer();
       data.items.add(new File([bytes], 'a.png', { type: 'image/png' }));
       document.body.dispatchEvent(how === 'drop'
