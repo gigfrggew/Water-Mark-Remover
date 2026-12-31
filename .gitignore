@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+.superpowers/
+.taste-skill/
+.claude/settings.local.json
+.env*
+*.log
