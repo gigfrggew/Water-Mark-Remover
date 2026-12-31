@@ -13,6 +13,7 @@ const OPEN_PROBLEMS: Record<OpenFailure, string> = {
   unsupported: "That file can't be opened here. Choose a JPG, PNG or WebP picture.",
   damaged: 'That picture is damaged or incomplete. Try another copy of it.',
   'too-large': 'That picture is too large for this app. The limit is 50 megapixels.',
+  'too-large-here': "This device can't hold a picture that large. Try a smaller copy of it.",
 };
 const NOTICE = 'Only edit content you own or have permission to edit.';
 const TOOL_KEYS: Record<string, Tool> = { r: 'box', b: 'brush', e: 'eraser', h: 'move' };
@@ -20,44 +21,55 @@ const TOOL_KEYS: Record<string, Tool> = { r: 'box', b: 'brush', e: 'eraser', h: 
 /** Frees a picture's memory at once. Phones can't wait for the browser to get round to it. */
 const release = (canvas: HTMLCanvasElement | null | undefined) => { if (canvas) canvas.width = canvas.height = 0; };
 
+/** Waits until the page has had a chance to show its newest state. Hidden pages never paint, so there is a time limit. */
+const painted = () => new Promise<void>((resolve) => {
+  requestAnimationFrame(() => setTimeout(resolve));
+  setTimeout(resolve, 100);
+});
+
+type Job = 'open' | 'remove' | 'save';
+
 export function App() {
   const [picture, setPicture] = useState<Opened | null>(null);
   const [cleaned, setCleaned] = useState<HTMLCanvasElement | null>(null);
   const [history, setHistory] = useState(emptyHistory);
   const [unsaved, setUnsaved] = useState(false);
+  /** The marks behind the last saved result. Going back to them loses nothing. */
+  const [savedMarks, setSavedMarks] = useState<readonly Edit[] | null>(null);
   const [tool, setTool] = useState<Tool>('box');
   const [brushSize, setBrushSize] = useState(40);
   const [split, setSplit] = useState(0.5);
   const [formats, setFormats] = useState<OutputType[]>(['image/png', 'image/jpeg']);
   const [format, setFormat] = useState<OutputType>('image/png');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Job | null>(null);
   const [problem, setProblem] = useState('');
   const [waiting, setWaiting] = useState<File | null>(null);
   const [dropping, setDropping] = useState(false);
   const encoded = useRef<{ from: HTMLCanvasElement; type: OutputType; blob: Blob } | null>(null);
   const working = useRef(false);
 
-  const dirty = unsaved || history.done.length > 0;
+  const dirty = unsaved || history.done.length > 0 && history.done !== savedMarks;
 
   /** Runs one job at a time and turns anything that goes wrong into a message. */
-  async function run(job: () => Promise<void>, explain: (error: unknown) => string) {
+  async function run(kind: Job, job: () => Promise<void>, explain: (error: unknown) => string) {
     if (working.current) return;
     working.current = true;
-    setBusy(true);
+    setBusy(kind);
     setProblem('');
     try {
+      await painted();
       await job();
     } catch (error) {
       setProblem(explain(error));
     } finally {
       working.current = false;
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   const whyNotOpened = (e: unknown) => OPEN_PROBLEMS[e instanceof OpenError ? e.reason : 'damaged'];
 
-  const open = (file: File) => run(async () => {
+  const open = (file: File) => run('open', async () => {
     const next = await openImage(file);
     release(picture?.canvas);
     release(cleaned);
@@ -70,9 +82,9 @@ export function App() {
   }, whyNotOpened);
 
   /** Asks before replacing unsaved work, but only once the new file is known to be a picture. */
-  const offer = (file: File) => dirty ? run(async () => { await checkFile(file); setWaiting(file); }, whyNotOpened) : open(file);
+  const offer = (file: File) => dirty ? run('open', async () => { await checkFile(file); setWaiting(file); }, whyNotOpened) : open(file);
 
-  const remove = () => run(async () => {
+  const remove = () => run('remove', async () => {
     const result = await removeMarked(picture!.canvas, history.done);
     setCleaned(result);
     setSplit(0.5);
@@ -101,13 +113,14 @@ export function App() {
     if (kept?.from !== cleaned || kept?.type !== format) encoded.current = { from: cleaned!, type: format, blob: await encode(cleaned!, format) };
     return [encoded.current!.blob, outputName(picture!.name, format)];
   }
-  const save = () => run(async () => {
+  const saved = () => { setUnsaved(false); setSavedMarks(history.done); };
+  const save = () => run('save', async () => {
     download(...await file());
-    setUnsaved(false);
+    saved();
   }, () => "The picture couldn't be saved. Try another file type.");
 
-  const sendToApp = () => run(async () => {
-    if (await share(...await file())) setUnsaved(false);
+  const sendToApp = () => run('save', async () => {
+    if (await share(...await file())) saved();
   }, (e) =>
     // Browsers only open the share sheet soon after a tap. By now the file is ready, so a second tap works.
     (e as Error).name === 'NotAllowedError' ? 'The picture is ready now. Tap Share again.' : "The picture couldn't be shared. Use Save image instead.");
@@ -180,20 +193,20 @@ export function App() {
       <h1 class="sr-only">Watermark Remover</h1>
       <header>
         <p class="name" title={picture.name}>{picture.name || 'Pasted picture'}</p>
-        <FileButton label="Open another image" onFile={offer}>Open another</FileButton>
+        <FileButton label="Open another image" disabled={busy === 'remove' || busy === 'save'} onFile={offer}>{busy === 'open' ? 'Opening…' : 'Open another'}</FileButton>
       </header>
-      <div class="picture" aria-busy={busy}>
+      <div class="picture" aria-busy={!!busy}>
         <Stage picture={picture.canvas} cleaned={cleaned} edits={history.done} tool={tool} brushSize={brushSize} split={split}
           onEdit={(edit: Edit) => { if (!working.current) { setProblem(''); setHistory((h) => add(h, edit)); } }} onSplit={setSplit} />
         {alert}
       </div>
       <section class="panel" aria-label={cleaned ? 'Result' : 'Marking tools'}>
         {cleaned
-          ? <ResultControls split={split} onSplit={setSplit} formats={formats} format={format} onFormat={setFormat} busy={busy}
+          ? <ResultControls split={split} onSplit={setSplit} formats={formats} format={format} onFormat={setFormat} busy={!!busy} preparing={busy === 'save'}
               onSave={save} onShare={canShare() ? sendToApp : undefined} onBack={backToMarks} onKeepCleaning={keepCleaning} />
           : <MarkControls tool={tool} onTool={setTool} brushSize={brushSize} onBrushSize={setBrushSize}
               canUndo={!busy && history.done.length > 0} onUndo={actions.undo} canRedo={!busy && history.undone.length > 0} onRedo={actions.redo}
-              marked={history.done.length > 0} busy={busy} onRemove={remove} />}
+              marked={history.done.length > 0} busy={!!busy} removing={busy === 'remove'} onRemove={remove} />}
       </section>
       <p class="sr-only" role="status">{cleaned ? 'Watermark removed. Compare it, then save.' : ''}</p>
       {waiting && <ReplaceDialog onKeep={() => setWaiting(null)} onReplace={() => { const next = waiting; setWaiting(null); open(next); }} />}

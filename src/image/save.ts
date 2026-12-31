@@ -13,6 +13,7 @@ const QUALITY = 0.95;
 export async function encode(canvas: HTMLCanvasElement, type: OutputType): Promise<Blob> {
   const from = type === 'image/jpeg' ? onWhite(canvas) : canvas;
   const blob = await new Promise<Blob | null>((resolve) => from.toBlob(resolve, type, QUALITY));
+  if (from !== canvas) from.width = from.height = 0; // Free the copy now. Phones can't wait.
   // Browsers that can't write a format quietly return a PNG instead.
   if (!blob || blob.type !== type) throw new Error(`This browser could not create a ${EXTENSION[type]} file.`);
   return blob;

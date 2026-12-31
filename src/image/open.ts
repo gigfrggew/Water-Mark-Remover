@@ -19,12 +19,15 @@ export function looksComplete(bytes: Uint8Array, type: OutputType): boolean {
       if (view.getUint32(at + 4) === 0x49454e44) return true;
     return false;
   }
-  // JPG: walk the headers and require some picture data after the start-of-scan marker.
+  // JPG: walk the headers to the picture data, then require the end marker somewhere after it.
   for (let at = 2; at + 4 <= bytes.length;) {
     if (bytes[at] !== 0xff) return true; // Unusual, so let the browser judge it.
     if (bytes[at + 1] === 0xff) { at++; continue; } // Padding.
     const next = at + 2 + view.getUint16(at + 2);
-    if (bytes[at + 1] === 0xda) return next < bytes.length;
+    if (bytes[at + 1] === 0xda) {
+      for (let end = bytes.length - 2; end >= next; end--) if (bytes[end] === 0xff && bytes[end + 1] === 0xd9) return true;
+      return false;
+    }
     at = next;
   }
   return false;
@@ -33,7 +36,8 @@ export function looksComplete(bytes: Uint8Array, type: OutputType): boolean {
 /** Above this, phones and 8 GB computers can run out of memory. */
 export const MAX_PIXELS = 50_000_000;
 
-export type OpenFailure = 'unsupported' | 'damaged' | 'too-large';
+/** `too-large` is over the app's limit. `too-large-here` is within it, but more than this device can hold. */
+export type OpenFailure = 'unsupported' | 'damaged' | 'too-large' | 'too-large-here';
 
 export class OpenError extends Error {
   override name = 'OpenError';
@@ -77,6 +81,13 @@ export function newCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  if (!canvas.getContext('2d')) throw new OpenError('too-large');
+  const g = canvas.getContext('2d');
+  // Some phones hand out a canvas that is too large without an error, and then nothing drawn on it sticks.
+  g?.fillRect(width - 1, height - 1, 1, 1);
+  if (!g?.getImageData(width - 1, height - 1, 1, 1).data[3]) {
+    canvas.width = canvas.height = 0;
+    throw new OpenError('too-large-here');
+  }
+  g.clearRect(width - 1, height - 1, 1, 1);
   return canvas;
 }

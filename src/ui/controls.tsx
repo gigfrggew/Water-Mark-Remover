@@ -1,5 +1,5 @@
-import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import type { ComponentChildren, RefObject } from 'preact';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { OutputType } from '../image/open';
 import { Icon, type IconName } from './icons';
 import type { Tool } from './stage';
@@ -16,10 +16,10 @@ const TOOLS: { tool: Tool; label: string; key: string }[] = [
 const FORMATS: Record<OutputType, string> = { 'image/png': 'PNG', 'image/jpeg': 'JPG', 'image/webp': 'WebP' };
 
 /** A file button. The real input stays in the page, so keyboards and screen readers can use it. */
-export function FileButton(props: { label: string; class?: string; children: ComponentChildren; onFile: (file: File) => void }) {
+export function FileButton(props: { label: string; class?: string; disabled?: boolean; children: ComponentChildren; onFile: (file: File) => void }) {
   return (
     <label class={`control ${props.class ?? ''}`}>
-      <input class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-label={props.label}
+      <input class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-label={props.label} disabled={props.disabled}
         onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = ''; // So choosing the same file again still counts.
@@ -30,10 +30,10 @@ export function FileButton(props: { label: string; class?: string; children: Com
   );
 }
 
-function Choice<T extends string>(props: { group: string; value: T; now: T; onPick: (value: T) => void; children: ComponentChildren }) {
+function Choice<T extends string>(props: { group: string; value: T; now: T; onPick: (value: T) => void; input?: RefObject<HTMLInputElement | null>; children: ComponentChildren }) {
   return (
     <label class="control choice">
-      <input class="sr-only" type="radio" name={props.group} checked={props.value === props.now} onChange={() => props.onPick(props.value)} />
+      <input ref={props.input} class="sr-only" type="radio" name={props.group} checked={props.value === props.now} onChange={() => props.onPick(props.value)} />
       {props.children}
     </label>
   );
@@ -44,17 +44,23 @@ interface MarkProps {
   brushSize: number; onBrushSize: (size: number) => void;
   canUndo: boolean; onUndo: () => void;
   canRedo: boolean; onRedo: () => void;
-  marked: boolean; busy: boolean; onRemove: () => void;
+  marked: boolean; busy: boolean; removing: boolean; onRemove: () => void;
 }
 
+/** When the button that was pressed is gone, gives keyboard users a new place to stand. Disabled buttons can't take it, so it waits for the work to end. */
+const usePlace = (place: RefObject<HTMLElement | null>, busy: boolean) =>
+  useEffect(() => { if (!busy && document.activeElement === document.body) place.current?.focus({ preventScroll: true }); }, [busy]);
+
 export function MarkControls(p: MarkProps) {
+  const tools = useRef<HTMLInputElement>(null);
+  usePlace(tools, p.busy);
   const sized = p.tool === 'brush' || p.tool === 'eraser';
   return (
     <>
       <fieldset class="segments tools">
         <legend class="sr-only">Tool</legend>
         {TOOLS.map(({ tool, label, key }) => (
-          <Choice key={tool} group="tool" value={tool} now={p.tool} onPick={p.onTool}>
+          <Choice key={tool} group="tool" value={tool} now={p.tool} onPick={p.onTool} input={tool === p.tool ? tools : undefined}>
             <Icon name={tool as IconName} /><span>{label}</span><kbd aria-hidden="true">{key}</kbd>
           </Choice>
         ))}
@@ -71,7 +77,7 @@ export function MarkControls(p: MarkProps) {
       <div class="finish">
         <p class="hint" id="remove-hint">{p.marked ? 'Everything in red will be removed' : 'Mark the watermark first'}</p>
         <button key="remove" type="button" class="primary remove" aria-describedby="remove-hint" disabled={!p.marked || p.busy} onClick={p.onRemove}>
-          {p.busy ? 'Removing…' : 'Remove watermark'}
+          {p.removing ? 'Removing…' : 'Remove watermark'}
         </button>
       </div>
     </>
@@ -81,7 +87,7 @@ export function MarkControls(p: MarkProps) {
 interface ResultProps {
   split: number; onSplit: (split: number) => void;
   formats: OutputType[]; format: OutputType; onFormat: (format: OutputType) => void;
-  busy: boolean; onSave: () => void;
+  busy: boolean; preparing: boolean; onSave: () => void;
   /** Absent where the device has no share sheet. */
   onShare?: () => void;
   onBack: () => void; onKeepCleaning: () => void;
@@ -89,8 +95,7 @@ interface ResultProps {
 
 export function ResultControls(p: ResultProps) {
   const save = useRef<HTMLButtonElement>(null);
-  // The button that was pressed is gone now, so keyboard users need a new place to stand.
-  useEffect(() => { if (document.activeElement === document.body) save.current?.focus({ preventScroll: true }); }, []);
+  usePlace(save, p.busy);
   return (
     <>
       <label class="size compare"><span>Compare</span>
@@ -107,7 +112,7 @@ export function ResultControls(p: ResultProps) {
       </div>
       <div class="row even finish">
         {p.onShare && <button type="button" disabled={p.busy} onClick={p.onShare}>Share</button>}
-        <button key="save" ref={save} type="button" class="primary" disabled={p.busy} onClick={p.onSave}>{p.busy ? 'Preparing…' : 'Save image'}</button>
+        <button key="save" ref={save} type="button" class="primary" disabled={p.busy} onClick={p.onSave}>{p.preparing ? 'Preparing…' : 'Save image'}</button>
       </div>
     </>
   );
@@ -115,7 +120,11 @@ export function ResultControls(p: ResultProps) {
 
 export function ReplaceDialog({ onKeep, onReplace }: { onKeep: () => void; onReplace: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current!.showModal(), []);
+  useLayoutEffect(() => {
+    const box = dialog.current!;
+    box.showModal();
+    return () => box.close(); // Closing puts the focus back where it was.
+  }, []);
   return (
     <dialog ref={dialog} aria-labelledby="replace-title" onCancel={(e) => { e.preventDefault(); onKeep(); }}>
       <h2 id="replace-title">Replace this picture?</h2>

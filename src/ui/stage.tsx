@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import type { Edit, Point } from '../masks/edits';
+import { thin, type Edit, type Point } from '../masks/edits';
 import { Icon } from './icons';
 import { fit, pan, toImage, toStage, zoomAt, type Size, type View } from './view';
 
@@ -91,6 +91,8 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
   let touching = false;
   let cross: Point | null = null;
   let frame = 0;
+  /** Screen pixels per CSS pixel when the canvas was last sized. Moving to another screen changes it. */
+  let ratio = devicePixelRatio;
 
   const redraw = () => { frame ||= requestAnimationFrame(draw); };
   const refit = () => { view = fit(latest.current.picture, size, PADDING); fitted = true; redraw(); };
@@ -120,7 +122,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
     // A tap with the box tool is a slip, not a mark.
     const tiny = edit.kind === 'box' && Math.max(Math.abs(edit.to.x - edit.from.x), Math.abs(edit.to.y - edit.from.y)) * view.scale < 4;
     gesture = { kind: 'idle' };
-    if (!tiny) latest.current.onEdit(edit);
+    if (!tiny) latest.current.onEdit(edit.kind === 'stroke' ? { ...edit, points: thin(edit.points, edit.radius) } : edit);
     redraw();
   }
 
@@ -143,6 +145,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
   on('pointerdown', (e) => {
     if (e.button === 2) return;
     e.preventDefault();
+    canvas.dataset.pointer = ''; // Only keyboard users need the frame around the picture.
     canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(e.pointerId);
     const at = position(e);
@@ -192,6 +195,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
   };
   on('pointerup', lift);
   on('pointercancel', lift);
+  on('lostpointercapture', lift);
   on('pointerleave', () => { if (!fingers.size) { hover = null; redraw(); } });
 
   on('wheel', (e) => {
@@ -204,6 +208,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
     const steps: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const { tool, cleaned } = latest.current, step = steps[e.key];
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    delete canvas.dataset.pointer;
     if (step && (tool === 'move' || cleaned)) panBy(-step[0] * 40, -step[1] * 40);
     else if (step) {
       const by = e.shiftKey ? 1 : KEY_STEP;
@@ -211,6 +216,8 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
       cross = { x: Math.min(size.width, Math.max(0, cross.x + step[0] * by)), y: Math.min(size.height, Math.max(0, cross.y + step[1] * by)) };
       if (gesture.kind === 'draw') gesture.edit = extend(gesture.edit, cross);
     } else if ((e.key === 'Enter' || e.key === ' ') && tool !== 'move' && !cleaned) {
+      e.preventDefault();
+      if (e.repeat) return; // One press, one action.
       cross ??= middle();
       if (gesture.kind === 'draw') finish(gesture.edit);
       else gesture = { kind: 'draw', edit: startEdit(cross) };
@@ -220,27 +227,34 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
     redraw();
   });
   on('focus', () => { if (!fingers.size && canvas.matches(':focus-visible')) { cross ??= middle(); redraw(); } });
-  on('blur', () => { cross = null; if (!fingers.size) gesture = { kind: 'idle' }; redraw(); });
+  on('blur', () => { delete canvas.dataset.pointer; cross = null; if (!fingers.size) gesture = { kind: 'idle' }; redraw(); });
 
   /** The middle of the picture, where the keyboard crosshair starts. */
   const middle = () => toStage(view, { x: latest.current.picture.width / 2, y: latest.current.picture.height / 2 });
 
-  const observer = new ResizeObserver(() => {
+  const resize = () => {
     const old = size;
+    ratio = devicePixelRatio;
     size = { width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 };
-    canvas.width = film.width = Math.round(size.width * devicePixelRatio);
-    canvas.height = film.height = Math.round(size.height * devicePixelRatio);
+    canvas.width = film.width = Math.round(size.width * ratio);
+    canvas.height = film.height = Math.round(size.height * ratio);
     if (fitted) refit();
     else panBy((size.width - old.width) / 2, (size.height - old.height) / 2);
     cancelAnimationFrame(frame);
     draw(); // Resizing clears the canvas, so repaint before the browser shows it.
-  });
+  };
+  const observer = new ResizeObserver(resize);
   observer.observe(canvas);
+  /** Tells when the window moves to a screen with a different sharpness. Each question covers one ratio, so ask again. */
+  (function watchRatio() {
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { redraw(); watchRatio(); }, { once: true, signal: stop.signal });
+  })();
 
-  function draw() {
+  function draw(): void {
     frame = 0;
+    if (ratio !== devicePixelRatio) return resize();
     const { cleaned, tool, brushSize, split } = latest.current;
-    g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, size.width, size.height);
     paint(g, view, 1);
     if (cleaned) {
@@ -265,7 +279,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
     const f = film.getContext('2d')!, current = gesture.kind === 'draw' ? [gesture.edit] : [];
     f.setTransform(1, 0, 0, 1, 0, 0);
     f.clearRect(0, 0, film.width, film.height);
-    f.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    f.setTransform(ratio, 0, 0, ratio, 0, 0);
     f.beginPath();
     f.save();
     f.rect(v.x, v.y, picture.width * v.scale, picture.height * v.scale);
@@ -322,9 +336,9 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
     g.beginPath(); g.arc(c.x, c.y, LOUPE, 0, Math.PI * 2); g.clip();
     g.fillStyle = '#808080'; g.fillRect(c.x - LOUPE, c.y - LOUPE, LOUPE * 2, LOUPE * 2);
     paint(g, { scale, x: c.x - p.x * scale, y: c.y - p.y * scale }, 2);
+    ring(c, latest.current.tool === 'box' ? 3 : latest.current.brushSize); // A big brush must not spill out of the glass.
     g.restore();
     ring(c, LOUPE);
-    ring(c, latest.current.tool === 'box' ? 3 : latest.current.brushSize);
   }
 
   return { redraw, refit, zoom, destroy: () => { stop.abort(); observer.disconnect(); cancelAnimationFrame(frame); } };

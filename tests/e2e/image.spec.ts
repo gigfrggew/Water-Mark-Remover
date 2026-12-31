@@ -88,3 +88,13 @@ test('saving a transparent picture as JPG puts it on white, not black', async ({
   expect(got.type).toBe('image/jpeg');
   expect(Math.min(...got.px)).toBeGreaterThan(250);
 });
+
+test('a device that silently gives a blank canvas is noticed', async ({ page }) => {
+  // Older iPhones hand out a canvas for a very large photo, but nothing drawn on it sticks.
+  await page.evaluate(() => {
+    const real = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (x, y, w, h) { return this.canvas.width > 300 ? new ImageData(w, h) : real.call(this, x, y, w, h); };
+  });
+  expect((await open(page, png(200, 10, () => [9, 9, 9, 255]))).reason).toBeNull();
+  expect((await open(page, png(400, 10, () => [9, 9, 9, 255]))).reason).toBe('too-large-here');
+});

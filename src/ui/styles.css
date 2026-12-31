@@ -38,12 +38,14 @@ button, .control {
 }
 button:active:not(:disabled), .control:active { transform: scale(0.97); background: var(--fill); }
 button:disabled { color: var(--ink-soft); background: var(--fill); border-color: transparent; cursor: default; }
+.control:has(:disabled) { color: var(--ink-soft); background: var(--fill); border-color: transparent; pointer-events: none; }
 .square { padding: 0; flex: none; }
 .primary { min-height: 48px; border-color: transparent; background: var(--ink); color: var(--on-ink); font-weight: 600; }
 .primary:active:not(:disabled) { background: var(--ink); }
 .remove:not(:disabled), .remove:active:not(:disabled) { background: var(--film); color: #fff; }
 :focus-visible, .control:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .stage canvas:focus-visible { outline-offset: -2px; }
+.stage canvas[data-pointer] { outline: none; }
 
 .segments { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill); }
 .choice { flex: 1; min-width: 0; padding: 0 6px; border: 0; background: none; color: var(--ink); }

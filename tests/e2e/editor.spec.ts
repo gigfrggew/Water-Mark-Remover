@@ -154,3 +154,85 @@ test.describe('touch', () => {
     expect((await stage(page).screenshot()).equals(before)).toBe(false);
   });
 });
+
+test('saved work is replaced without a warning, and changed work is not', async ({ page }) => {
+  await openPicture(page);
+  await markLogo(page);
+  await removeButton(page).click();
+  await saveAndRead(page);
+  await button(page, 'Back to marks').click();
+  const reopen = (name: string) => page.getByLabel('Open another image').setInputFiles({ ...picture, name });
+  await reopen('second.png');
+  await expect(page.getByText('second.png')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await markLogo(page);
+  await removeButton(page).click();
+  await saveAndRead(page);
+  await button(page, 'Back to marks').click();
+  await button(page, 'Undo').click();
+  await button(page, 'Redo').click();
+  await markLogo(page);
+  await reopen('third.png');
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('the page says it is working before the work starts', async ({ page }) => {
+  await openPicture(page);
+  await markLogo(page);
+  const said = await page.evaluate(() => new Promise<string[]>((resolve) => {
+    const seen: string[] = [], look = () => { seen.push(document.querySelector('.remove')?.textContent ?? 'gone'); if (seen.at(-1) !== 'gone' && seen.length < 200) requestAnimationFrame(look); else resolve(seen); };
+    (document.querySelector('.remove') as HTMLElement).click();
+    requestAnimationFrame(look);
+  }));
+  expect(said).toContain('Removing…');
+});
+
+test('keyboard users keep their place when the controls change', async ({ page }) => {
+  await openPicture(page);
+  await markLogo(page);
+  const place = () => page.evaluate(() => document.activeElement?.tagName);
+  await removeButton(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Save image')).toBeFocused();
+  await button(page, 'Back to marks').focus();
+  await page.keyboard.press('Enter');
+  await expect(removeButton(page)).toBeVisible();
+  await expect.poll(place).not.toBe('BODY');
+  await page.getByLabel('Open another image').focus();
+  await page.getByLabel('Open another image').setInputFiles({ ...picture, name: 'second.png' });
+  await button(page, 'Keep working').click();
+  await expect(page.getByLabel('Open another image')).toBeFocused();
+});
+
+test('holding Enter does not start and finish a mark over and over', async ({ page }) => {
+  await openPicture(page);
+  await page.getByRole('radio', { name: 'Brush' }).check({ force: true });
+  await stage(page).focus();
+  await page.keyboard.down('Enter');
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Enter'); // a held key repeats
+  await page.keyboard.up('Enter');
+  await expect(removeButton(page)).toBeDisabled(); // one press only starts a mark
+});
+
+test('the picture stays sharp when the window moves to a different screen', async ({ page }) => {
+  await openPicture(page);
+  const session = await page.context().newCDPSession(page), { width, height } = page.viewportSize()!;
+  const ratio = () => stage(page).evaluate((c: HTMLCanvasElement) => c.width / c.clientWidth);
+  expect(await ratio()).toBeCloseTo(1, 1);
+  await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false });
+  await page.mouse.move(width / 2, height / 3); // this pretend screen change sends no event of its own
+  await expect.poll(ratio).toBeCloseTo(2, 1);
+});
+
+test('touching or clicking the picture does not draw a keyboard frame around it', async ({ page }) => {
+  await openPicture(page);
+  const frame = () => stage(page).evaluate((c) => getComputedStyle(c).outlineStyle);
+  await page.keyboard.press('Tab');
+  await stage(page).focus();
+  expect(await frame()).toBe('solid');
+  await markLogo(page);
+  expect(await frame()).toBe('none');
+  await page.keyboard.press('ArrowLeft');
+  expect(await frame()).toBe('solid');
+});
