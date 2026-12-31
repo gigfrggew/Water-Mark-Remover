@@ -1,110 +1,165 @@
 import type { Mask, Rect } from '../masks/mask';
 import type { Pixels, RepairOptions } from './repair';
+import { Pace } from './pace';
+import { textureFill } from './texture-fill';
 
-/** One size of the picture: colour multiplied by alpha, four numbers per pixel, and which pixels are real. */
-interface Level { width: number; height: number; colour: Float32Array; known: Uint8Array }
+/**
+ * Numbers kept per pixel: red, green, blue (all multiplied by alpha), alpha, and how busy the picture is there.
+ * Without the last one, calm water passes for grass of the same average colour.
+ */
+export const DEPTH = 5;
+const BUSY = 4, BUSY_WEIGHT = 12, BUSY_REACH = 4;
 
-const MARGIN = 16;
+/** One size of the picture, which of its pixels are real, and which are wanted now. */
+export interface Level { width: number; height: number; colour: Float32Array; known: Uint8Array; wanted: Uint8Array }
+
+/** How much picture around the mark is studied, as a share of the mark's size. */
+const SURROUNDINGS = 0.75, LEAST = 64, MOST = 320;
 const OVER_RELAX = 1.7;
 
 /**
- * Fills the marked pixels of `image` in place with the smoothest surface that meets their surroundings.
- * Solves small copies first, so large marks settle quickly.
+ * Fills the marked pixels of `image` in place. A smooth surface that meets the surroundings comes first,
+ * solved on small copies so large marks settle quickly. Where the surroundings have detail, matching
+ * detail is then copied from them.
  */
 export async function fastFill(image: Pixels, mask: Mask, bounds: Rect, { signal, onProgress }: RepairOptions) {
-  const levels = [readLevel(image, mask, grow(bounds, image))];
-  while (levels[levels.length - 1].known.includes(0)) levels.push(halve(levels[levels.length - 1]));
+  const area = surroundings(bounds, image), pace = new Pace(signal);
+  const levels = [readLevel(image, mask, area)];
+  while (levels[levels.length - 1].known.includes(0)) {
+    await pace.rest();
+    levels.push(halve(levels[levels.length - 1]));
+  }
 
   for (let i = levels.length - 2; i >= 0; i--) {
-    await nextTask();
-    signal?.throwIfAborted();
+    await pace.rest();
     seed(levels[i], levels[i + 1]);
-    smooth(levels[i], i === 0 ? 10 : 24);
-    onProgress?.(1 - i / (levels.length - 1));
+    await smooth(levels[i], i === 0 ? 10 : 24, pace);
   }
-  writeLevel(image, mask, grow(bounds, image), levels[0]);
+  onProgress?.(0.2);
+  await textureFill(levels, pace, (done) => onProgress?.(0.2 + done * 0.8));
+  writeLevel(image, mask, area, levels[0]);
+  onProgress?.(1);
 }
 
-/** Lets the page respond, so a cancel can arrive between steps. */
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve));
-
-function grow(r: Rect, { width, height }: Pixels): Rect {
-  const x = Math.max(0, r.x - MARGIN), y = Math.max(0, r.y - MARGIN);
-  return { x, y, width: Math.min(width, r.x + r.width + MARGIN) - x, height: Math.min(height, r.y + r.height + MARGIN) - y };
+/** The area worth reading for a mark: the mark and enough picture around it to learn from. */
+export function surroundings(r: Rect, { width, height }: { width: number; height: number }): Rect {
+  const margin = Math.round(Math.min(MOST, Math.max(LEAST, Math.max(r.width, r.height) * SURROUNDINGS)));
+  const x = Math.max(0, r.x - margin), y = Math.max(0, r.y - margin);
+  return { x, y, width: Math.min(width, r.x + r.width + margin) - x, height: Math.min(height, r.y + r.height + margin) - y };
 }
 
 function readLevel(image: Pixels, mask: Mask, area: Rect): Level {
   const { width, height } = area;
-  const colour = new Float32Array(width * height * 4), known = new Uint8Array(width * height);
+  const colour = new Float32Array(width * height * DEPTH), known = new Uint8Array(width * height), wanted = new Uint8Array(width * height);
   for (let y = 0, i = 0; y < height; y++) {
     for (let x = 0; x < width; x++, i++) {
       const p = (area.y + y) * image.width + area.x + x;
-      if (mask.data[p]) continue;
+      if (mask.data[p]) { wanted[i] = mask.data[p] === 255 ? 1 : 0; continue; }
       known[i] = 1;
       const alpha = image.data[p * 4 + 3];
-      for (let c = 0; c < 3; c++) colour[i * 4 + c] = (image.data[p * 4 + c] * alpha) / 255;
-      colour[i * 4 + 3] = alpha;
+      for (let c = 0; c < 3; c++) colour[i * DEPTH + c] = (image.data[p * 4 + c] * alpha) / 255;
+      colour[i * DEPTH + 3] = alpha;
     }
   }
-  return { width, height, colour, known };
+  measureBusyness(width, height, colour, known);
+  return { width, height, colour, known, wanted };
+}
+
+/** Sets the busyness of each real pixel: the average step between neighbours in the square around it. */
+function measureBusyness(width: number, height: number, colour: Float32Array, known: Uint8Array) {
+  const step = new Float32Array(width * height), across = new Float32Array(width * height), count = new Float32Array(width * height);
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++) {
+      if (!known[i]) continue;
+      for (const j of [x + 1 < width ? i + 1 : i, y + 1 < height ? i + width : i])
+        if (known[j]) for (let c = 0; c < 3; c++) step[i] += Math.abs(colour[i * DEPTH + c] - colour[j * DEPTH + c]) / 6;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    let sum = 0, n = 0;
+    for (let x = -BUSY_REACH; x < width; x++) {
+      const enter = x + BUSY_REACH, leave = x - BUSY_REACH - 1;
+      if (enter < width) { sum += step[y * width + enter]; n += known[y * width + enter]; }
+      if (leave >= 0) { sum -= step[y * width + leave]; n -= known[y * width + leave]; }
+      if (x >= 0) { across[y * width + x] = sum; count[y * width + x] = n; }
+    }
+  }
+  for (let x = 0; x < width; x++) {
+    let sum = 0, n = 0;
+    for (let y = -BUSY_REACH; y < height; y++) {
+      const enter = y + BUSY_REACH, leave = y - BUSY_REACH - 1;
+      if (enter < height) { sum += across[enter * width + x]; n += count[enter * width + x]; }
+      if (leave >= 0) { sum -= across[leave * width + x]; n -= count[leave * width + x]; }
+      const i = y * width + x;
+      if (y >= 0 && known[i]) colour[i * DEPTH + BUSY] = (Math.max(0, sum) / n) * BUSY_WEIGHT;
+    }
+  }
 }
 
 /** Half size. Each pixel averages the real pixels it covers, and is unknown when there are none. */
-function halve(from: Level): Level {
+export function halve(from: Level): Level {
   const width = Math.ceil(from.width / 2), height = Math.ceil(from.height / 2);
-  const colour = new Float32Array(width * height * 4), known = new Uint8Array(width * height);
+  const colour = new Float32Array(width * height * DEPTH), known = new Uint8Array(width * height), wanted = new Uint8Array(width * height);
   for (let y = 0, i = 0; y < height; y++) {
     for (let x = 0; x < width; x++, i++) {
       let n = 0;
       for (let sy = y * 2; sy < Math.min(from.height, y * 2 + 2); sy++) {
         for (let sx = x * 2; sx < Math.min(from.width, x * 2 + 2); sx++) {
           const s = sy * from.width + sx;
-          if (!from.known[s]) continue;
+          if (!from.known[s]) { wanted[i] |= from.wanted[s]; continue; }
           n++;
-          for (let c = 0; c < 4; c++) colour[i * 4 + c] += from.colour[s * 4 + c];
+          for (let c = 0; c < DEPTH; c++) colour[i * DEPTH + c] += from.colour[s * DEPTH + c];
         }
       }
       if (!n) continue;
       known[i] = 1;
-      for (let c = 0; c < 4; c++) colour[i * 4 + c] /= n;
+      wanted[i] = 0;
+      for (let c = 0; c < DEPTH; c++) colour[i * DEPTH + c] /= n;
     }
   }
-  return { width, height, colour, known };
+  return { width, height, colour, known, wanted };
 }
 
 /** First guess for the unknown pixels, blended from the next smaller size. */
-function seed(level: Level, small: Level) {
+export function seed(level: Level, small: Level) {
   for (let y = 0, i = 0; y < level.height; y++) {
     const sy = Math.max(0, Math.min(small.height - 1, (y - 0.5) / 2)), y0 = Math.floor(sy), y1 = Math.min(small.height - 1, y0 + 1), fy = sy - y0;
     for (let x = 0; x < level.width; x++, i++) {
       if (level.known[i]) continue;
       const sx = Math.max(0, Math.min(small.width - 1, (x - 0.5) / 2)), x0 = Math.floor(sx), x1 = Math.min(small.width - 1, x0 + 1), fx = sx - x0;
-      for (let c = 0; c < 4; c++) {
+      for (let c = 0; c < DEPTH; c++) {
         const s = small.colour, w = small.width;
-        level.colour[i * 4 + c] =
-          (s[(y0 * w + x0) * 4 + c] * (1 - fx) + s[(y0 * w + x1) * 4 + c] * fx) * (1 - fy) +
-          (s[(y1 * w + x0) * 4 + c] * (1 - fx) + s[(y1 * w + x1) * 4 + c] * fx) * fy;
+        level.colour[i * DEPTH + c] =
+          (s[(y0 * w + x0) * DEPTH + c] * (1 - fx) + s[(y0 * w + x1) * DEPTH + c] * fx) * (1 - fy) +
+          (s[(y1 * w + x0) * DEPTH + c] * (1 - fx) + s[(y1 * w + x1) * DEPTH + c] * fx) * fy;
       }
     }
   }
 }
 
 /** Moves each unknown pixel towards the average of its neighbours, over and over. */
-function smooth({ width, height, colour, known }: Level, rounds: number) {
+export async function smooth({ width, height, colour, known }: Level, rounds: number, pace: Pace) {
+  const missing = listZeros(known);
   for (let round = 0; round < rounds; round++) {
-    for (let y = 0, i = 0; y < height; y++) {
-      for (let x = 0; x < width; x++, i++) {
-        if (known[i]) continue;
-        const left = x > 0 ? i - 1 : i, right = x < width - 1 ? i + 1 : i;
-        const up = y > 0 ? i - width : i, down = y < height - 1 ? i + width : i;
-        for (let c = 0; c < 4; c++) {
-          const o = i * 4 + c;
-          const mean = (colour[left * 4 + c] + colour[right * 4 + c] + colour[up * 4 + c] + colour[down * 4 + c]) / 4;
-          colour[o] += (mean - colour[o]) * OVER_RELAX;
-        }
+    for (let k = 0; k < missing.length; k++) {
+      if (!(k & 4095) && pace.due()) await pace.rest();
+      const i = missing[k], x = i % width;
+      const left = (x > 0 ? i - 1 : i) * DEPTH, right = (x < width - 1 ? i + 1 : i) * DEPTH;
+      const up = (i >= width ? i - width : i) * DEPTH, down = (i < width * (height - 1) ? i + width : i) * DEPTH;
+      for (let c = 0; c < DEPTH; c++) {
+        const o = i * DEPTH + c;
+        colour[o] += ((colour[left + c] + colour[right + c] + colour[up + c] + colour[down + c]) / 4 - colour[o]) * OVER_RELAX;
       }
     }
   }
+}
+
+function listZeros(flags: Uint8Array): Int32Array {
+  let n = 0;
+  for (const f of flags) if (!f) n++;
+  const out = new Int32Array(n);
+  for (let i = 0, k = 0; i < flags.length; i++) if (!flags[i]) out[k++] = i;
+  return out;
 }
 
 function writeLevel(image: Pixels, mask: Mask, area: Rect, { width, height, colour }: Level) {
@@ -112,8 +167,8 @@ function writeLevel(image: Pixels, mask: Mask, area: Rect, { width, height, colo
     for (let x = 0; x < width; x++, i++) {
       const p = (area.y + y) * image.width + area.x + x;
       if (!mask.data[p]) continue;
-      const alpha = colour[i * 4 + 3];
-      for (let c = 0; c < 3; c++) image.data[p * 4 + c] = alpha > 0 ? (colour[i * 4 + c] * 255) / alpha : 0;
+      const alpha = colour[i * DEPTH + 3];
+      for (let c = 0; c < 3; c++) image.data[p * 4 + c] = alpha > 0 ? (colour[i * DEPTH + c] * 255) / alpha : 0;
       image.data[p * 4 + 3] = alpha;
     }
   }

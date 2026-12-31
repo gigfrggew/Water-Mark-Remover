@@ -1,10 +1,8 @@
-import { repair } from '../engine/repair';
+import { surroundings } from '../engine/fast-fill';
+import { NothingToRepairFrom, repair } from '../engine/repair';
 import { renderMask, type Edit } from '../masks/edits';
-import { maskBounds } from '../masks/mask';
+import { maskFor, splitMask } from '../masks/regions';
 import { newCanvas } from './open';
-
-/** Picture kept around the mark for the repair to learn from. */
-const SURROUNDINGS = 64;
 
 /** Thrown when the marks cover no part of the picture, for example after erasing them all. */
 export class NothingMarked extends Error {
@@ -13,28 +11,31 @@ export class NothingMarked extends Error {
 
 /**
  * Returns a cleaned copy, leaving `source` as it was.
- * Only the area around the marks is read into memory, so large photos stay affordable on phones.
+ * Reads only the area around one mark at a time, so large photos stay affordable on phones.
  */
 export async function removeMarked(source: HTMLCanvasElement, edits: readonly Edit[], signal?: AbortSignal): Promise<HTMLCanvasElement> {
   const { width, height } = source;
   const mask = renderMask(width, height, edits);
-  const bounds = maskBounds(mask);
-  if (!bounds) throw new NothingMarked();
-  const cleaned = newCanvas(width, height);
-  const g = cleaned.getContext('2d')!;
-  g.drawImage(source, 0, 0);
+  const marks = splitMask(mask);
+  if (!marks.length) throw new NothingMarked();
+  if (!mask.data.includes(0)) throw new NothingToRepairFrom();
 
-  const x = Math.max(0, bounds.x - SURROUNDINGS), y = Math.max(0, bounds.y - SURROUNDINGS);
-  const w = Math.min(width, bounds.x + bounds.width + SURROUNDINGS) - x;
-  const h = Math.min(height, bounds.y + bounds.height + SURROUNDINGS) - y;
-  const part = { width: w, height: h, data: new Uint8Array(w * h) };
-  for (let row = 0; row < h; row++) {
-    const from = (y + row) * width + x;
-    part.data.set(mask.data.subarray(from, from + w), row * w);
+  const cleaned = newCanvas(width, height);
+  try {
+    const g = cleaned.getContext('2d')!;
+    g.drawImage(source, 0, 0);
+    for (const mark of marks) {
+      const area = surroundings(mark, source), part = maskFor(mask, area, mark);
+      const repaired = await repair(g.getImageData(area.x, area.y, area.width, area.height), part, { mode: 'fast', signal });
+      const pixels = g.createImageData(area.width, area.height);
+      pixels.data.set(repaired.data);
+      // From here on this mark counts as picture, so the next one can learn from it.
+      g.putImageData(pixels, area.x, area.y, mark.x - area.x, mark.y - area.y, mark.width, mark.height);
+      for (let y = mark.y; y < mark.y + mark.height; y++) mask.data.fill(0, y * width + mark.x, y * width + mark.x + mark.width);
+    }
+    return cleaned;
+  } catch (error) {
+    cleaned.width = cleaned.height = 0;
+    throw error;
   }
-  const repaired = await repair(g.getImageData(x, y, w, h), part, { mode: 'fast', signal });
-  const pixels = g.createImageData(w, h);
-  pixels.data.set(repaired.data);
-  g.putImageData(pixels, x, y);
-  return cleaned;
 }

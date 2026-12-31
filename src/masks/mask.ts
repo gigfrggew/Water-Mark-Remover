@@ -1,4 +1,4 @@
-/** Which pixels to remove. 255 means remove, 0 means keep. */
+/** Which pixels to remove. 255 means remove, 0 means keep. Anything else is another mark: neither removed now nor copied from. */
 export interface Mask { width: number; height: number; data: Uint8Array }
 
 export interface Rect { x: number; y: number; width: number; height: number }

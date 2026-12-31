@@ -28,16 +28,44 @@ function fillStroke(mask: Mask, points: Point[], radius: number, value: number) 
   for (let i = 0; i < points.length; i++) fillCapsule(mask, points[Math.max(0, i - 1)], points[i], radius, value);
 }
 
-/** Every pixel whose centre lies within `radius` of the line from a to b. */
+/** Every pixel whose centre lies within `radius` of the line from a to b, filled a row at a time. */
 function fillCapsule({ width, height, data }: Mask, a: Point, b: Point, radius: number, value: number) {
-  const x0 = clamp(Math.floor(Math.min(a.x, b.x) - radius), width), x1 = clamp(Math.ceil(Math.max(a.x, b.x) + radius), width);
   const y0 = clamp(Math.floor(Math.min(a.y, b.y) - radius), height), y1 = clamp(Math.ceil(Math.max(a.y, b.y) + radius), height);
-  const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy, r2 = radius * radius;
+  const dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy, reach = radius * Math.sqrt(length2);
   for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++) {
-      const px = x + 0.5 - a.x, py = y + 0.5 - a.y;
-      const t = length2 ? Math.min(1, Math.max(0, (px * dx + py * dy) / length2)) : 0;
-      if ((px - t * dx) ** 2 + (py - t * dy) ** 2 <= r2) data[y * width + x] = value;
+    let left = Infinity, right = -Infinity;
+    for (const end of [a, b]) {
+      const half2 = radius * radius - (y + 0.5 - end.y) ** 2;
+      if (half2 < 0) continue;
+      left = Math.min(left, end.x - Math.sqrt(half2));
+      right = Math.max(right, end.x + Math.sqrt(half2));
     }
+    if (length2) {
+      // The straight middle part: between the two ends, and no further than the radius from the line.
+      const py = y + 0.5 - a.y;
+      const [s0, s1] = between(dx, py * dy, 0, length2), [c0, c1] = between(dy, -py * dx, -reach, reach);
+      const from = Math.max(s0, c0), to = Math.min(s1, c1);
+      if (from <= to) { left = Math.min(left, a.x + from); right = Math.max(right, a.x + to); }
+    }
+    const x0 = clamp(Math.ceil(left - 0.5), width), x1 = clamp(Math.floor(right - 0.5) + 1, width);
+    if (x0 < x1) data.fill(value, y * width + x0, y * width + x1);
   }
+}
+
+/** The x values for which `slope * x + offset` lies between low and high. */
+function between(slope: number, offset: number, low: number, high: number): [number, number] {
+  if (Math.abs(slope) < 1e-9) return offset >= low && offset <= high ? [-Infinity, Infinity] : [Infinity, -Infinity];
+  const p = (low - offset) / slope, q = (high - offset) / slope;
+  return p < q ? [p, q] : [q, p];
+}
+
+/** Drops points too close together to change the shape. A fast mouse reports a thousand a second. */
+export function thin(points: readonly Point[], radius: number): Point[] {
+  const step = Math.max(0.5, radius / 8), kept = [points[0]];
+  for (const p of points.slice(1, -1)) {
+    const last = kept[kept.length - 1];
+    if (Math.hypot(p.x - last.x, p.y - last.y) >= step) kept.push(p);
+  }
+  if (points.length > 1) kept.push(points[points.length - 1]);
+  return kept;
 }
