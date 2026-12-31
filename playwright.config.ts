@@ -1,11 +1,21 @@
 import { defineConfig } from '@playwright/test';
 
 // Uses the Chrome already installed on this computer, so no browser is downloaded.
+// "modules" loads single source files; "app" tests the built site that people will actually get.
+const DEV = 'http://localhost:5199', BUILT = 'http://localhost:5198';
+
 export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
   workers: 2,
   timeout: 30_000,
-  use: { channel: 'chrome', baseURL: 'http://localhost:5199', trace: 'retain-on-failure' },
-  webServer: { command: 'npx vite --port 5199 --strictPort', url: 'http://localhost:5199', reuseExistingServer: true },
+  use: { channel: 'chrome' },
+  projects: [
+    { name: 'modules', testMatch: 'image.spec.ts', use: { baseURL: DEV } },
+    { name: 'app', testMatch: ['editor.spec.ts', 'layout.spec.ts'], use: { baseURL: BUILT } },
+  ],
+  webServer: [
+    { command: 'npx vite --port 5199 --strictPort', url: DEV, reuseExistingServer: true },
+    { command: 'npx vite build && npx vite preview --port 5198 --strictPort', url: BUILT, reuseExistingServer: true },
+  ],
 });

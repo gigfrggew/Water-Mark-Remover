@@ -6,6 +6,11 @@ import { newCanvas } from './open';
 /** Picture kept around the mark for the repair to learn from. */
 const SURROUNDINGS = 64;
 
+/** Thrown when the marks cover no part of the picture, for example after erasing them all. */
+export class NothingMarked extends Error {
+  override name = 'NothingMarked';
+}
+
 /**
  * Returns a cleaned copy, leaving `source` as it was.
  * Only the area around the marks is read into memory, so large photos stay affordable on phones.
@@ -14,10 +19,10 @@ export async function removeMarked(source: HTMLCanvasElement, edits: readonly Ed
   const { width, height } = source;
   const mask = renderMask(width, height, edits);
   const bounds = maskBounds(mask);
+  if (!bounds) throw new NothingMarked();
   const cleaned = newCanvas(width, height);
   const g = cleaned.getContext('2d')!;
   g.drawImage(source, 0, 0);
-  if (!bounds) return cleaned;
 
   const x = Math.max(0, bounds.x - SURROUNDINGS), y = Math.max(0, bounds.y - SURROUNDINGS);
   const w = Math.min(width, bounds.x + bounds.width + SURROUNDINGS) - x;

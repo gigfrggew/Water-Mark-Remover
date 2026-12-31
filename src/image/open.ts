@@ -42,11 +42,17 @@ export class OpenError extends Error {
 
 export interface Opened { canvas: HTMLCanvasElement; name: string; type: OutputType }
 
-/** Opens a picture at full size and the right way up. Rejects with OpenError when it can't. */
-export async function openImage(file: Blob & { name?: string }): Promise<Opened> {
+/** Quick check, without decoding, that a file is a whole picture. Rejects with OpenError when it isn't. */
+export async function checkFile(file: Blob): Promise<OutputType> {
   const type = sniffType(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
   if (!type) throw new OpenError('unsupported');
   if (!looksComplete(new Uint8Array(await file.arrayBuffer()), type)) throw new OpenError('damaged');
+  return type;
+}
+
+/** Opens a picture at full size and the right way up. Rejects with OpenError when it can't. */
+export async function openImage(file: Blob & { name?: string }): Promise<Opened> {
+  const type = await checkFile(file);
   const url = URL.createObjectURL(new Blob([file], { type }));
   try {
     const img = new Image();
