@@ -10,6 +10,7 @@ import { canShare, download, encode, outputName, outputTypes, share } from '../i
 import { BRUSH, FileButton, MarkControls, ReplaceDialog, ResultControls } from './controls';
 import { Icon } from './icons';
 import { Stage, type Tool } from './stage';
+import { seconds } from './words';
 
 const OPEN_PROBLEMS: Record<OpenFailure, string> = {
   unsupported: "That file can't be opened here. Choose a JPG, PNG or WebP picture.",
@@ -22,7 +23,6 @@ const FALLBACK: Record<AiUnavailable['reason'], string> = {
   device: "The AI couldn't run on this device, so Fast mode was used instead.",
 };
 const percent = (share: number) => `${Math.floor(share * 100)}%`;
-const seconds = (ms: number) => (ms < 950 ? 'under a second' : ms < 59_500 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round(ms / 1000) % 60} s`);
 const NOTICE = 'Only edit content you own or have permission to edit.';
 const TOOL_KEYS: Record<string, Tool> = { r: 'box', b: 'brush', e: 'eraser', h: 'move' };
 

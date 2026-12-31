@@ -23,7 +23,7 @@ const library = ({ graphics, processor, slow }: Behaviour) => `
   } };`;
 
 async function standIn(page: Page, behaviour: Behaviour = {}) {
-  const engine = gzipSync('pretend engine'), model = Buffer.from('pretend model'), asked: string[] = [], state = { online: true };
+  const engine = gzipSync('pretend engine'), model = Buffer.from('pretend model'), asked: string[] = [], state = { online: true, missing: '' };
   const files: Record<string, { body: Buffer | string; type: string }> = {
     'files.json': { type: 'application/json', body: JSON.stringify({ version: 't', library: 'ort.mjs', engine: { gzip: true, parts: [part('engine', engine)] }, model: { gzip: false, parts: [part('model', model)] } }) },
     'engine.bin': { type: 'application/octet-stream', body: engine }, 'model.bin': { type: 'application/octet-stream', body: model },
@@ -32,7 +32,7 @@ async function standIn(page: Page, behaviour: Behaviour = {}) {
   await page.context().route('**/ai/*', (route) => {
     const name = route.request().url().split('/').at(-1)!;
     asked.push(name);
-    return state.online ? route.fulfill({ contentType: files[name].type, body: files[name].body, headers: { 'Cross-Origin-Embedder-Policy': 'require-corp' } }) : route.abort();
+    return state.online && name !== state.missing ? route.fulfill({ contentType: files[name].type, body: files[name].body, headers: { 'Cross-Origin-Embedder-Policy': 'require-corp' } }) : route.abort();
   });
   await page.goto('/');
   await page.getByLabel('Choose an image').setInputFiles(busyPicture);
@@ -107,6 +107,14 @@ test('without a connection, Fast mode steps in and says why', async ({ page }) =
   await button(page, 'Back to marks').click();
   await removeButton(page).click();
   await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
+});
+
+test('a library that will not download is blamed on the connection, not the device', async ({ page }) => {
+  const { state } = await standIn(page);
+  state.missing = 'ort.mjs';
+  await markLogo(page);
+  await removeButton(page).click();
+  await expect(page.getByRole('alert')).toContainText("couldn't be downloaded");
 });
 
 for (const graphics of ['broken', 'wrong'] as const) {

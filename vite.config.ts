@@ -1,8 +1,20 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig, type Plugin } from 'vitest/config';
 
 const ISOLATED = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 
+/** While developing, Vite marks the AI library's address with "?import" and then refuses to serve it. This takes the mark off. */
+const serveAi: Plugin = {
+  name: 'serve-ai',
+  configureServer: ({ middlewares }) => {
+    middlewares.use((request, _, next) => {
+      if (request.url?.startsWith('/ai/')) request.url = request.url.split('?')[0];
+      next();
+    });
+  },
+};
+
 export default defineConfig({
+  plugins: [serveAi],
   base: './',
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   build: { target: 'es2022' },

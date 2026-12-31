@@ -13,6 +13,8 @@ export default defineConfig({
   projects: [
     { name: 'modules', testMatch: 'image.spec.ts', use: { baseURL: DEV } },
     { name: 'app', testMatch: ['editor.spec.ts', 'layout.spec.ts', 'worst-case.spec.ts', 'ai.spec.ts'], use: { baseURL: BUILT } },
+    // Slow, and needs the real AI from `npm run build`, so it only runs when asked for: npm run test:ai
+    { name: 'real-ai', testDir: 'tests/ai', use: { baseURL: BUILT } },
   ],
   webServer: [
     { command: 'npx vite --port 5199 --strictPort', url: DEV, reuseExistingServer: true },

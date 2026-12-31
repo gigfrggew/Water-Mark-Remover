@@ -61,6 +61,19 @@ describe('AI repair', () => {
     for (let i = 0; i < N; i++) if (!second.hole[i] && second.image[N + i] > 0.95) green++;
     expect(green).toBeGreaterThan(500);
   });
+  test.each([['wide', 1200, 400], ['tall', 400, 1200]])('the join in a %s mark is as soft at its edges as in its middle', async (shape, right, bottom) => {
+    const wide = shape === 'wide', image = paint(1400, 1400, busy), mask = boxMask(1400, 1400, 200, 200, right, bottom);
+    let piece = 0;
+    const flat: Painter = async (seen) => { const out = new Float32Array(3 * N).fill(++piece * 60); return seen.length ? out : seen; };
+    const out = await repair(image, mask, { mode: 'best', painter: flat });
+    expect(piece).toBeGreaterThan(1);
+    // Every line across the join must look like the one through the middle of the mark. 1 of 255 is rounding.
+    for (let along = 200; along < 1200; along++)
+      for (const at of [200, 210, 399]) {
+        const [here, middle] = wide ? [px(out, along, at), px(out, along, 300)] : [px(out, at, along), px(out, 300, along)];
+        if (Math.abs(here[0] - middle[0]) > 1) throw new Error(`hard edge at ${along}, line ${at}: ${here[0]} beside ${middle[0]}`);
+      }
+  });
   test('a plain background needs no AI', async () => {
     const image = paint(300, 200, (x, y) => [60 + x / 4, 120 + y / 4, 210, 255]), painter = vi.fn<Painter>();
     await repair(image, boxMask(300, 200, 100, 60, 180, 120), { mode: 'best', painter });

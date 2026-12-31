@@ -17,7 +17,7 @@ async function start(base: string, gpu: boolean) {
   const engine = await loadFile(base, files.engine, count);
   model = await loadFile(base, files.model, count);
   page.postMessage({ status: { step: 'prepare' } });
-  ort = await import(/* @vite-ignore */ base + files.library);
+  ort = await import(/* @vite-ignore */ base + files.library).catch((cause) => { throw new DownloadFailed('The AI library could not be downloaded.', { cause }); });
   ort.env.wasm.wasmBinary = engine;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';

@@ -66,7 +66,7 @@ export async function bestFill(image: Pixels, mask: Mask, mark: Rect, paint: Pai
   const tiles = planTiles(mark, image).filter(({ target }) => holds(mask, target));
   for (let i = 0; i < tiles.length; i++) {
     signal?.throwIfAborted();
-    const { target, crop } = tiles[i], shares = sharesOf(mask, missing, target);
+    const { target, crop } = tiles[i], shares = sharesOf(mask, missing, target, mark);
     const { picture, hole } = shrink(image, missing, crop);
     const painted = await paint(picture, hole, { signal, onStatus });
     signal?.throwIfAborted();
@@ -84,13 +84,15 @@ function holds(mask: Mask, r: Rect): boolean {
  * How much of the new version each pixel of a piece takes, from 0 to 1, and flags those pixels as missing.
  * Where the piece overlaps one already painted, both versions are mixed so no seam shows.
  */
-function sharesOf(mask: Mask, missing: Uint8Array, target: Rect): Float32Array {
+function sharesOf(mask: Mask, missing: Uint8Array, target: Rect, mark: Rect): Float32Array {
+  // Only sides with a piece before them are mixed. The others are the edge of the mark itself.
+  const left = target.x > mark.x, above = target.y > mark.y;
   const shares = new Float32Array(target.width * target.height);
   for (let y = 0, i = 0; y < target.height; y++) {
     for (let x = 0, p = (target.y + y) * mask.width + target.x; x < target.width; x++, i++, p++) {
       if (mask.data[p] !== 255) continue;
       // Of an overlap, only the inner half is painted again. The outer half gives the AI something real to carry on from.
-      shares[i] = missing[p] ? 1 : Math.min(1, Math.max(0, Math.min(x, y) / (OVERLAP / 2) - 1));
+      shares[i] = missing[p] ? 1 : Math.min(1, Math.max(0, Math.min(left ? x : OVERLAP, above ? y : OVERLAP) / (OVERLAP / 2) - 1));
       if (shares[i]) missing[p] = 1;
     }
   }
