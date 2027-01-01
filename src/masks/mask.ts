@@ -17,3 +17,13 @@ export function maskBounds({ width, height, data }: Mask): Rect | null {
   }
   return top < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
+
+/** Copies part of a mask. */
+export function cropMask(mask: Mask, { x, y, width, height }: Rect): Mask {
+  const data = new Uint8Array(width * height);
+  for (let row = 0; row < height; row++) {
+    const from = (y + row) * mask.width + x;
+    data.set(mask.data.subarray(from, from + width), row * width);
+  }
+  return { width, height, data };
+}

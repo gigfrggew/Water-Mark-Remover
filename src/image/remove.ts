@@ -1,7 +1,9 @@
 import { surroundings } from '../engine/fast-fill';
+import { Pace } from '../engine/pace';
 import { AiUnavailable, NothingToRepairFrom, repair, type RepairOptions } from '../engine/repair';
+import { takeOff } from '../engine/see-through';
 import { renderMask, type Edit } from '../masks/edits';
-import type { Rect } from '../masks/mask';
+import { cropMask, maskBounds, type Mask, type Rect } from '../masks/mask';
 import { maskFor, splitMask } from '../masks/regions';
 import { newCanvas } from './open';
 
@@ -14,6 +16,9 @@ export interface RemoveOptions extends Partial<Pick<RepairOptions, 'mode' | 'sig
   /** Told once when the AI can't be used and Fast mode takes over. */
   onFallback?: (why: AiUnavailable) => void;
 }
+
+/** Up to this many pixels, all marks are studied as one watermark. More would take too much memory on phones. */
+const TOGETHER = 2_000_000;
 
 /** Enough picture around any mark for the AI to work at full detail. */
 const AI_MARGIN = 256;
@@ -31,15 +36,18 @@ export function around(mark: Rect, picture: { width: number; height: number }): 
 export async function removeMarked(source: HTMLCanvasElement, edits: readonly Edit[], opts: RemoveOptions = {}): Promise<HTMLCanvasElement> {
   const { width, height } = source;
   const mask = renderMask(width, height, edits);
-  const marks = splitMask(mask);
-  if (!marks.length) throw new NothingMarked();
+  const marked = maskBounds(mask);
+  if (!marked) throw new NothingMarked();
   if (!mask.data.includes(0)) throw new NothingToRepairFrom();
 
-  const total = marks.reduce((sum, m) => sum + m.width * m.height, 0), cleaned = newCanvas(width, height);
+  const cleaned = newCanvas(width, height);
   let mode = opts.mode ?? 'fast', done = 0;
   try {
     const g = cleaned.getContext('2d')!;
     g.drawImage(source, 0, 0);
+    // A see-through watermark still has the picture under it, which is better than anything painted new.
+    for (const part of marked.width * marked.height > TOGETHER ? splitMask(mask) : [marked]) await bringBack(g, mask, part, new Pace(opts.signal));
+    const marks = splitMask(mask), total = marks.reduce((sum, m) => sum + m.width * m.height, 0);
     for (const mark of marks) {
       const size = mark.width * mark.height, onProgress = (share: number) => opts.onProgress?.((done + share * size) / total);
       const attempt = () => {
@@ -65,4 +73,15 @@ export async function removeMarked(source: HTMLCanvasElement, edits: readonly Ed
     cleaned.width = cleaned.height = 0;
     throw error;
   }
+}
+
+/** Takes a see-through watermark off one part, and unmarks what needs no painting any more. */
+async function bringBack(g: CanvasRenderingContext2D, mask: Mask, part: Rect, pace: Pace) {
+  const edge = 8, x = Math.max(0, part.x - edge), y = Math.max(0, part.y - edge);
+  const area = { x, y, width: Math.min(mask.width, part.x + part.width + edge) - x, height: Math.min(mask.height, part.y + part.height + edge) - y };
+  const image = g.getImageData(x, y, area.width, area.height);
+  const left = await takeOff(image, cropMask(mask, area), { ...part, x: part.x - x, y: part.y - y }, pace);
+  if (!left) return;
+  g.putImageData(image, x, y);
+  for (let row = 0; row < area.height; row++) mask.data.set(left.data.subarray(row * area.width, (row + 1) * area.width), (y + row) * mask.width + x);
 }
