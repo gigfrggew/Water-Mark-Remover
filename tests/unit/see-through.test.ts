@@ -71,6 +71,47 @@ describe('see-through watermarks', () => {
     }
     expect(visible / all).toBeLessThan(0.01);
   });
+  /** Leaves: lots of hard edges in all directions, with a plain wall next to them. */
+  const leaves = () => {
+    let seed = 5;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const spots = Array.from({ length: 500 }, () => ({ x: random(W), y: random(H), r: 3 + random(7), v: 25 + random(150), g: random(40) }));
+    return paint(W, H, (x, y) => {
+      let v = 125 + 15 * Math.sin(y / 31), g = 0;
+      if (x < 210) for (const spot of spots) if (Math.hypot(x - spot.x, (y - spot.y) * 1.6) < spot.r) { v = spot.v; g = spot.g; }
+      return [v, v + g, v * 0.8, 255];
+    });
+  };
+  /** Share of the watermark that is still in sight. */
+  const visible = (image: Pixels, truth: Pixels, left: Uint8Array, shape: Shape) => {
+    let seen = 0, all = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!shape(x, y)) continue;
+      const i = y * W + x;
+      all++;
+      if (!left[i] && Math.abs(image.data[i * 4] - truth.data[i * 4]) > 25) seen++;
+    }
+    return seen / all;
+  };
+  test('a white one is found among leaves, where most edges are not its own', async () => {
+    const truth = leaves(), { image, left } = await run(stamp(truth, LOGO, inks[0][1]));
+    expect(left).not.toBeNull();
+    expect(visible(image, truth, left!.data, LOGO)).toBeLessThan(0.1);
+    expect(share(left!.data)).toBeLessThan(0.45);
+  });
+  test('leaves without a watermark are left alone', async () => {
+    expect((await run(leaves())).left).toBeNull();
+  });
+  test('a letter that hardly shows on a bright sky is found too', async () => {
+    const truth = paint(W, H, (x, y) => { const v = x < 200 ? 110 + 25 * Math.sin(x / 31 + y / 47) : 228 + 3 * Math.sin(y / 40); return [v, v, v, 255]; });
+    const letters: Shape = (x, y) => +(y > 70 && y < 190 && ((x > 50 && x < 180 && x % 40 < 22) || (x > 240 && x < 275)));
+    const faint: Shape = (x, y) => +(x > 200 && letters(x, y) > 0);
+    const { image, left } = await run(stamp(truth, letters, inks[0][1]));
+    expect(left).not.toBeNull();
+    let off = 0, all = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (faint(x, y)) { const i = y * W + x; all++; if (!left!.data[i] && Math.abs(image.data[i * 4] - truth.data[i * 4]) > 5) off++; }
+    expect(off / all).toBeLessThan(0.05);
+  });
   test('nothing outside the mark changes', async () => {
     const before = stamp(scene(), RING, inks[0][1]), { image, left } = await run({ ...before, data: before.data.slice() });
     expect(left).not.toBeNull();

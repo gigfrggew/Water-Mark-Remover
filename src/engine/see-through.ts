@@ -30,7 +30,7 @@ const MARGIN = 8;
 /** Strokes on top of each other, and pieces that only show once others are gone. */
 const MOST_LAYERS = 4;
 
-interface Area { width: number; height: number; colour: Float32Array; marked: Uint8Array }
+interface Area { width: number; height: number; colour: Float32Array; marked: Uint8Array; /** Above zero, steps are judged by how busy the picture is around them, and this is the least that counts as one unit of doubt. */ busy: number }
 /** Colours on both sides of each edge, six numbers each: one side, then the other. */
 type Edges = Float32Array;
 
@@ -48,7 +48,7 @@ export async function takeOff(image: Pixels, mask: Mask, part: Rect, pace: Pace)
   const touched = new Uint8Array(area.marked.length), rim = new Uint8Array(area.marked.length);
   const seen = area.colour.slice(), kept = new Float32Array(rim.length).fill(1), added = new Float32Array(seen.length);
   await pace.rest();
-  const found = await findLayer(area, pace);
+  const found = await findLayer(area, pace) ?? await findPlain(area, pace);
   if (!found) return null;
   const { ink } = found, wide = coloured(ink) ? COLOURED_RIM : RIM;
   const take = (rule: Ink, under: Uint8Array) => {
@@ -77,6 +77,15 @@ export async function takeOff(image: Pixels, mask: Mask, part: Rect, pace: Pace)
       for (let i = 0; i < edge.length; i++) if (under[i] || edge[i]) rim[i] = touched[i] = 1;
     }
     break;
+  }
+  // White ink hardly shows on a bright sky, and dark ink on a dark one. Now that the rule is known, smooth parts can be
+  // searched for far smaller steps, anywhere in the mark.
+  area.busy = FINE;
+  for (let layer = 1; layer <= 2; layer++) {
+    const pieces = await findFaint(area, ink, pace);
+    // The strength that is known comes first, as it was listed.
+    for (const { rule, pixels } of separate(pieces)) take(rule, stencil(rim.length, pixels));
+    if (!pieces.length) break;
   }
   for (let i = 0; i < rim.length; i++) if (touched[i] && isLost(seen, area.colour, kept[i], added, i * 3)) rim[i] = 1;
   matchColours(area, touched, rim, wide);
@@ -118,10 +127,35 @@ async function findPieces(area: Area, ink: Ink, touched: Uint8Array, thick: numb
       // Tips of strokes are small too, but follow the rule better.
       const width = pixels.length / outline / thick;
       const tip = pixels.length < all * 0.01 && good >= outline * 0.5;
-      if (good >= outline * LIKELY || tip || (width > 0.55 && width < 1.08)) pieces.push({ rule, pixels, share: good / outline });
+      // In a busy picture many things are as wide as a stroke, so there the width alone proves nothing.
+      if (good >= outline * LIKELY || tip || (!area.busy && width > 0.55 && width < 1.08)) pieces.push({ rule, pixels, share: good / outline });
     }
   }
   return pieces;
+}
+
+/** The least that counts as one unit of doubt when looking for faint pieces. */
+const FINE = 2.5;
+const FAINT_SHARE = 0.54;
+
+/** Looks for pieces anywhere that are hard to see, by comparing each step with what the rule says it should be there. */
+async function findFaint(area: Area, ink: Ink, pace: Pace): Promise<Piece[]> {
+  const found: Piece[] = [], colour = ink.add.map((v) => v / (1 - ink.keep));
+  for (const keep of [ink.keep, ink.keep + 0.15]) {
+    if (keep > MOST_KEPT) continue;
+    const rule: Ink = { keep, add: colour.map((v) => v * (1 - keep)) as Ink['add'] }, { under } = await findStrokes(area, rule, pace, 6);
+    for (const pixels of connected(area, under)) {
+      const edges = outlineOf(area, stencil(under.length, pixels)), outline = edges.length / 6;
+      if (outline < FEWEST_EDGES) continue;
+      let good = 0;
+      for (let e = 0; e < edges.length; e += 6) {
+        const step = Math.max(Math.abs(edges[e] - edges[e + 3]), Math.abs(edges[e + 1] - edges[e + 4]), Math.abs(edges[e + 2] - edges[e + 5]));
+        if (miss(rule, edges, e, e + 3) < Math.min(CLOSE * 1.5, step * 0.5)) good++;
+      }
+      if (good >= outline * FAINT_SHARE) found.push({ rule, pixels, share: good / outline });
+    }
+  }
+  return found;
 }
 
 /** Pixels for each bit of outline. */
@@ -182,6 +216,41 @@ async function findLayer(area: Area, pace: Pace): Promise<{ ink: Ink; under: Uin
   return trusted(area, ink, best) ? { ink, under: best.under } : null;
 }
 
+/** Strengths to try for white and black marks. Below LEAST_KEPT they only serve to recognise solid ones. */
+const STRENGTHS = [0, 0.1, 0.2, 0.25, ...Array.from({ length: 12 }, (_, n) => 0.3 + n * 0.05)];
+/** What each bit of outline must explain on average, and how much of it must follow the rule, when only white and black are tried. */
+const PLAINLY = 1.18, PLAIN_SHARE = 0.4;
+
+/**
+ * On leaves, bricks and crowds the edges of the picture outnumber those of the watermark, and no rule can be learned from
+ * them. But nearly all watermarks are white or black, which leaves only the strength to find. So every strength is tried,
+ * with steps judged by how busy the picture is there.
+ */
+async function findPlain(area: Area, pace: Pace): Promise<{ ink: Ink; under: Uint8Array } | null> {
+  area.busy = NOISE;
+  const plain = (colour: number, keep: number): Ink => { const v = colour * (1 - keep); return { keep, add: [v, v, v] }; };
+  const small = area.marked.length > PLENTY ? half(area) : area;
+  // Wrong rules find a lot that barely fits. So only what goes beyond that counts.
+  const excess = (where: Area, { under, saved }: Strokes) => saved - outlineOf(where, under).length / 6;
+  let most = 0, colour = 255, ink: Ink | null = null;
+  for (const c of [255, 0]) for (const keep of STRENGTHS) {
+    const rule = plain(c, keep), score = excess(small, await findStrokes(small, rule, pace, 3));
+    if (score > most) { most = score; ink = rule; colour = c; }
+  }
+  if (!ink) return null;
+  let best = await findStrokes(area, ink, pace, 8);
+  for (let round = 0; round < 3; round++) {
+    const edges = outlineOf(area, best.under);
+    let top = 0, low = 0;
+    for (let e = 0; e < edges.length; e += 6) if (miss(ink, edges, e, e + 3) < CLOSE * 1.6) for (let c = 0; c < 3; c++) { const d = colour - edges[e + c]; top += d * (edges[e + 3 + c] - edges[e + c]); low += d * d; }
+    if (!low) break;
+    const better = plain(colour, 1 - top / low), found = await findStrokes(area, better, pace, 8);
+    if (excess(area, found) <= excess(area, best)) break;
+    best = found; ink = better;
+  }
+  return trusted(area, ink, best, PLAIN_SHARE, PLAINLY) ? { ink, under: best.under } : null;
+}
+
 function readArea(image: Pixels, mask: Mask, { x: left, y: top, width, height }: Rect): Area | null {
   const colour = new Float32Array(width * height * 3), marked = new Uint8Array(width * height);
   for (let y = 0, i = 0; y < height; y++) {
@@ -191,12 +260,12 @@ function readArea(image: Pixels, mask: Mask, { x: left, y: top, width, height }:
       marked[i] = mask.data[p] ? 1 : 0;
     }
   }
-  return { width, height, colour, marked };
+  return { width, height, colour, marked, busy: 0 };
 }
 
 /** The same at half the size. JPG smears colours over a few pixels, which matters less there. */
-function half({ width, height, colour, marked }: Area): Area {
-  const w = width >> 1, h = height >> 1, small: Area = { width: w, height: h, colour: new Float32Array(w * h * 3), marked: new Uint8Array(w * h) };
+function half({ width, height, colour, marked, busy }: Area): Area {
+  const w = width >> 1, h = height >> 1, small: Area = { width: w, height: h, colour: new Float32Array(w * h * 3), marked: new Uint8Array(w * h), busy };
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
     const p = y * 2 * width + x * 2;
     for (let c = 0; c < 3; c++) small.colour[i * 3 + c] = (colour[p * 3 + c] + colour[(p + 1) * 3 + c] + colour[(p + width) * 3 + c] + colour[(p + width + 1) * 3 + c]) / 4;
@@ -335,7 +404,7 @@ function refine(edges: Edges, ink: Ink): Ink {
 /** Which pixels are under the watermark, and how much better that explains the picture than no watermark at all. */
 interface Strokes { under: Uint8Array; saved: number }
 
-/** What one unit of doubt is, in colour steps; the most one pair of pixels may say; and the cost of any outline. */
+/** What one unit of doubt is at least, in colour steps; the most one pair of pixels may say; and the cost of any outline. */
 const NOISE = 7, LOUDEST = 3, OUTLINE = 0.35, NEVER = 1e4;
 /** What each bit of outline must explain on average before a shape is believed. */
 const CLEAR = 0.85;
@@ -361,7 +430,7 @@ async function findStrokes(area: Area, ink: Ink, pace: Pace, rounds: number, tou
   }
   const smeared = coloured(ink);
   const links = [1, width].map((stride) => {
-    const same = new Float32Array(n), into = new Float32Array(n), outOf = new Float32Array(n);
+    const doubt = restless(area, stride), same = new Float32Array(n), into = new Float32Array(n), outOf = new Float32Array(n);
     for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
       if (stride === 1 ? x === width - 1 : y === height - 1) continue;
       const a = (stride === 1 ? x > 0 : y > 0) ? i - stride : i, b = (stride === 1 ? x < width - 2 : y < height - 2) ? i + 2 * stride : i + stride;
@@ -376,9 +445,9 @@ async function findStrokes(area: Area, ink: Ink, pace: Pace, rounds: number, tou
       p = Math.min(p, farP); q = Math.min(q, farQ);
       // People mark around a watermark, so it hardly ever ends exactly where the mark does.
       const change = OUTLINE + (marked[i] === marked[i + stride] ? 0 : LOUDEST * 3);
-      same[i] = Math.min(LOUDEST, s / 3 / NOISE);
-      into[i] = Math.min(LOUDEST, p / 3 / NOISE) + change;
-      outOf[i] = Math.min(LOUDEST, q / 3 / NOISE) + change;
+      same[i] = Math.min(LOUDEST, s / 3 / doubt[i]);
+      into[i] = Math.min(LOUDEST, p / 3 / doubt[i]) + change;
+      outOf[i] = Math.min(LOUDEST, q / 3 / doubt[i]) + change;
     }
     return { stride, same, into, outOf };
   });
@@ -412,6 +481,27 @@ async function findStrokes(area: Area, ink: Ink, pace: Pace, rounds: number, tou
   for (const link of links) for (let i = 0; i < n - link.stride; i++) saved += gain(link, under, i);
   for (let i = 0; i < n; i++) if (under[i]) saved -= own[i];
   return { under, saved };
+}
+
+/** How much more than the usual change between neighbours counts as one unit of doubt. */
+const RESTLESS = 1.5;
+
+/**
+ * How much the picture changes around each pixel anyway. On leaves and bricks that is a lot, so there a step says little,
+ * and on a smooth sky even a small one says much.
+ */
+function restless({ width, height, colour, busy }: Area, stride: number): Float32Array {
+  const n = width * height, change = new Float32Array(n);
+  if (!busy) return change.fill(NOISE);
+  for (let i = 0; i < n - 3 * stride; i++) {
+    let sum = 0;
+    for (let c = 0; c < 3; c++) sum += Math.abs(colour[i * 3 + c] - colour[(i + 3 * stride) * 3 + c]);
+    // Without a limit, one hard edge would drown everything near it.
+    change[i] = Math.min(60, sum / 3);
+  }
+  for (let round = 0; round < 2; round++) blur(change, width, height, 8);
+  for (let i = 0; i < n; i++) change[i] = Math.max(busy, change[i] * RESTLESS);
+  return change;
 }
 
 interface Link { stride: number; same: Float32Array; into: Float32Array; outOf: Float32Array }
@@ -452,12 +542,12 @@ function dropChance({ width, marked }: Area, under: Uint8Array, links: Link[], k
 }
 
 /** Whether the outline that was found really looks like a watermark's. */
-function trusted(area: Area, ink: Ink, { under, saved }: Strokes): boolean {
+function trusted(area: Area, ink: Ink, { under, saved }: Strokes, trust = TRUST, certain = CERTAIN): boolean {
   const edges = outlineOf(area, under), outline = edges.length / 6;
   let good = 0, strokes = 0, all = 0;
   for (let e = 0; e < edges.length; e += 6) if (miss(ink, edges, e, e + 3) < CLOSE * 1.5) good++;
   for (let i = 0; i < under.length; i++) { strokes += under[i]; all += area.marked[i]; }
-  return ink.keep >= LEAST_KEPT && outline >= FEWEST_EDGES && good >= outline * TRUST && saved >= outline * CERTAIN && strokes > all * 0.02;
+  return ink.keep >= LEAST_KEPT && outline >= FEWEST_EDGES && good >= outline * trust && saved >= outline * certain && strokes > all * 0.02;
 }
 
 /** How far the difference along an outline is spread into the stroke, in pixels, and the largest one that is not a real edge in the picture. */
@@ -525,23 +615,23 @@ function evenOut({ width, height, colour }: Area, { keep, add }: Ink, under: Uin
     }
   }
   // Three running averages come close to a smooth bell shape.
-  for (let round = 0; round < 3; round++) { blur(weight, width, height); blur(off, width, height); }
+  for (let round = 0; round < 3; round++) { blur(weight, width, height, SPREAD); blur(off, width, height, SPREAD); }
   for (let i = 0; i < n; i++) if (under[i]) for (let c = 0; c < 3; c++) colour[i * 3 + c] += (colour[i * 3 + c] - own[c]) * off[i] / (weight[i] + DOUBT);
 }
 
-/** A running average over SPREAD pixels to each side, along rows and then columns. */
-function blur(data: Float32Array, width: number, height: number) {
+/** A running average over `spread` pixels to each side, along rows and then columns. */
+function blur(data: Float32Array, width: number, height: number, spread: number) {
   const line = new Float32Array(Math.max(width, height));
   for (const [count, length, stride, next] of [[height, width, 1, width], [width, height, width, 1]]) {
     for (let k = 0; k < count; k++) {
       const from = k * next;
       let total = 0;
       for (let i = 0; i < length; i++) line[i] = data[from + i * stride];
-      for (let i = 0; i < Math.min(SPREAD, length); i++) total += line[i];
+      for (let i = 0; i < Math.min(spread, length); i++) total += line[i];
       for (let i = 0; i < length; i++) {
-        if (i + SPREAD < length) total += line[i + SPREAD];
-        if (i - SPREAD - 1 >= 0) total -= line[i - SPREAD - 1];
-        data[from + i * stride] = total / (2 * SPREAD + 1);
+        if (i + spread < length) total += line[i + spread];
+        if (i - spread - 1 >= 0) total -= line[i - spread - 1];
+        data[from + i * stride] = total / (2 * spread + 1);
       }
     }
   }

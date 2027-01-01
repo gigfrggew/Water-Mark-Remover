@@ -24,7 +24,11 @@ The AI downloads once (41 MB), the first time a mark needs it, then stays on the
 
 **Tip:** for big text, brush over just the letters instead of drawing one box around them. The AI then sees the picture between the letters and repairs it much better. Cover each letter fully: any bit left out stays and can spread.
 
-**How lifting works:** a see-through watermark follows one rule everywhere: `seen = picture x keep + add`. The app learns that rule from the watermark's edges, finds the strokes inside your mark, and turns the rule around. If it isn't sure, it changes nothing and repairs the whole mark as before. The code is in `src/engine/see-through.ts`.
+**How lifting works:** a see-through watermark follows one rule everywhere: `seen = picture x keep + add`. The app learns that rule from the watermark's edges, finds the strokes inside your mark, and turns the rule around. On busy pictures, where most edges are not the watermark's, it tries white and black at every strength instead. If it isn't sure, it changes nothing and repairs the whole mark as before.
+
+**Box or brush:** a box works best on small marks, and on white marks over fairly calm pictures. For a large, tiled or coloured watermark on a busy picture, brush over just the letters. A box would repaint everything inside it. If a letter stays behind, brush over it and remove again.
+
+The code for lifting is in `src/engine/see-through.ts`.
 
 **Limits of lifting:** solid logos have no picture left under them, so they are painted as before. So are spots the watermark pushed to pure white or black. A faint trace can stay where letters and logo overlap. Watermarks with several colours may not be recognised. Large marks take a few seconds longer.
 
