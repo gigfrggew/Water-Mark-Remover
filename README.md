@@ -16,12 +16,17 @@ Only edit content you own or have permission to edit.
 - Compare before and after, then save as PNG, JPG or WebP
 - Layouts for phones, tablets and computers, in portrait and landscape
 - Repair with **AI**, which paints what was behind the mark, or **Fast**, which copies matching texture from the picture
+- **See-through watermarks are lifted off**, so the real picture under them comes back. Only the thin edges are painted new
 - See progress and the time taken, and cancel at any moment
 - Install it like a normal app, and use it without internet once it says **Ready for offline use**
 
 The AI downloads once (41 MB), the first time a mark needs it, then stays on the device. Plain backgrounds never need it. It runs on the graphics chip, or on the processor where that isn't possible. If it can't run or download, Fast mode steps in and the app says why.
 
 **Tip:** for big text, brush over just the letters instead of drawing one box around them. The AI then sees the picture between the letters and repairs it much better. Cover each letter fully: any bit left out stays and can spread.
+
+**How lifting works:** a see-through watermark follows one rule everywhere: `seen = picture x keep + add`. The app learns that rule from the watermark's edges, finds the strokes inside your mark, and turns the rule around. If it isn't sure, it changes nothing and repairs the whole mark as before. The code is in `src/engine/see-through.ts`.
+
+**Limits of lifting:** solid logos have no picture left under them, so they are painted as before. So are spots the watermark pushed to pure white or black. A faint trace can stay where letters and logo overlap. Watermarks with several colours may not be recognised. Large marks take a few seconds longer.
 
 **Known limits:** one box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 
@@ -70,7 +75,7 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 
 `main` holds the approved Phases 1 to 3. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**Next is Phase 4, video.**
+**Waiting to be tested by hand:** `smarter-repair` (lifts see-through watermarks, pictures only) and `phase-4-video`.
 
 **Left for later**
 
