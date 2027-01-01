@@ -33,4 +33,14 @@ Each step is tested by hand and approved before the next one starts.
 - [x] **4A, time per mark:** each mark has a start and an end, and frames outside that time are not repaired. What is red on a frame is what will be removed from it. Setting a time is an edit like any other, so undo and resume work with it.
 - [x] **4B, real background:** follow the camera and take the covered pixels from nearby frames that show them, never across a scene cut.
 - [x] **4C, one repair carried along:** repair a spot no frame shows once, move that repair with the picture, and redo it when it stops fitting.
-- [ ] **4D, a smaller AI:** compare MI-GAN with the current AI, and keep it only if it is faster and looks as good.
+- [x] **4D, a smaller AI:** compare MI-GAN with the current AI, and keep it only if it is faster and looks as good. **Result: not kept.**
+
+  Both ran in Chromium on the processor (4 threads), with the same tiles, on 14 spots where the real picture is known:
+
+  | | Current AI (LaMa) | MI-GAN | Fast mode |
+  |---|---|---|---|
+  | Time for one tile | 5.7 s | 0.57 s | - |
+  | Average error (0 to 255) | 15.7 | 19.7 | 21.6 |
+  | Download | 34.2 MB | 29.5 MB | none |
+
+  MI-GAN is ten times faster, but less exact on 12 of the 14 spots, and it draws things that were never there: shapes on a gate, lines across paving. Graphics chips were not compared.

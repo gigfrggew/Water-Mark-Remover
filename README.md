@@ -20,6 +20,7 @@ Only edit content you own or have permission to edit.
 - See progress and the time taken, and cancel at any moment
 - Clean videos (MP4, MOV, WebM): up to 2 minutes on computers and 30 seconds on phones, with a 5-second preview. The size, timing and sound stay the same
 - Give each mark in a video its own start and end, so a banner that shows up halfway doesn't change the rest
+- When the camera moves, put the real background back from nearby frames that show it. What no frame shows is repaired and carried along with the picture, so it flickers less
 - Stop a video and continue later, even after closing the tab
 - Install it like a normal app, and use it without internet once it says **Ready for offline use**
 
@@ -35,7 +36,7 @@ The code for lifting is in `src/engine/see-through.ts`.
 
 **Limits of lifting:** solid logos have no picture left under them, so they are painted as before. So are spots the watermark pushed to pure white or black. A faint trace can stay where letters and logo overlap. Watermarks with several colours may not be recognised. Large marks take a few seconds longer.
 
-**Videos:** the mark must stay in one place, but it doesn't have to be there all the time: move to the frame where it appears and press **Starts here**, and where it goes press **Ends here**. Outside that time the picture is left alone. The `‹` and `›` buttons move one frame. Fast mode is the default. AI repaints only when the picture around the mark changes, so it is quick on still backgrounds but can take hours on moving ones. Try a preview first.
+**Videos:** the mark must stay in one place, but it doesn't have to be there all the time: move to the frame where it appears and press **Starts here**, and where it goes press **Ends here**. Outside that time the picture is left alone. The `‹` and `›` buttons move one frame. Fast mode is the default. AI only paints what no nearby frame shows and no earlier repair fits, so it is quick on still backgrounds and slower on moving ones. Try a preview first.
 
 **Known limits:** see-through marks are lifted off pictures only, not videos yet. HDR videos are saved with standard colours, and one unfinished video is kept at a time. One box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 
