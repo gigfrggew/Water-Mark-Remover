@@ -131,6 +131,13 @@ describe('one mark through a whole video', () => {
     await run({ frames: 6, at: (i) => grainy(world(), i), options: { mode: 'best', painter } });
     expect(asked).toBe(1);
   });
+  test('when half of the picture changes, leftovers of the old painting do not guide the new one', async () => {
+    const asked: number[] = [], painter: Painter = async (image, hole) => { asked.push(hole.reduce((n, v) => n + v, 0)); return image.map((v) => v * 255); };
+    const one = grainy(world(), 1), other = grainy(world(0, 80), 1), half: Paint = (x, y) => (x < 105 ? one : other)(x, y);
+    await run({ frames: 3, at: (i) => (i < 2 ? one : half), options: { mode: 'best', painter } });
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toBe(asked[0]);
+  });
   test('when the AI fails, Fast mode finishes and it is reported once', async () => {
     let told = 0;
     const painter: Painter = async () => { throw new AiUnavailable('device'); };

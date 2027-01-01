@@ -36,7 +36,7 @@ The code for lifting is in `src/engine/see-through.ts`.
 
 **Limits of lifting:** solid logos have no picture left under them, so they are painted as before. So are spots the watermark pushed to pure white or black. A faint trace can stay where letters and logo overlap. Watermarks with several colours may not be recognised. Large marks take a few seconds longer.
 
-**Videos:** the mark must stay in one place, but it doesn't have to be there all the time: move to the frame where it appears and press **Starts here**, and where it goes press **Ends here**. Outside that time the picture is left alone. The `‹` and `›` buttons move one frame. Fast mode is the default. AI only paints what no nearby frame shows and no earlier repair fits, so it is quick on still backgrounds and slower on moving ones. Try a preview first.
+**Videos:** the mark must stay in one place, but it doesn't have to be there all the time: move to the frame where it appears and press **Starts here**, and where it goes press **Ends here**. Outside that time the picture is left alone. The `‹` and `›` buttons move one frame. Fast mode is the default. AI only paints what no nearby frame shows and no earlier repair fits, so it is quick on still backgrounds. On moving ones it is still slow without a graphics chip: up to about 15 seconds for each frame. Try a preview first.
 
 **Known limits:** see-through marks are lifted off pictures only, not videos yet. HDR videos are saved with standard colours, and one unfinished video is kept at a time. One box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 

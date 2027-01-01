@@ -28,11 +28,13 @@ const KEYS = 4;
 const APART = 8;
 /**
  * How well a key must fit to be used again. A filling that fits badly is further from the truth than a new one.
- * The AI needs seconds for each painting, so there a rougher fit is accepted.
+ * With a looser limit, things that move on their own, such as a sliding gate, leave a painted piece of themselves behind.
  */
-const LIMITS = { fast: { kept: 0.45, patched: 0.45 }, best: { kept: 0.6, patched: 0.75 } };
+const FITS = 0.45;
 /** Gaps up to this share of the spot are closed with the colours next to them. Above it they are painted properly. */
 const SLIVER = 0.06;
+/** When more than this share is missing, the old paintings no longer fit, and everything that was painted is painted again. */
+const AFRESH = 0.25;
 
 /** Repairs one spot through the whole video: with its real background where other frames show it, and with one painting, carried along, elsewhere. */
 export class SpotRepair {
@@ -66,10 +68,9 @@ export class SpotRepair {
     const found = await search(view, hidden, near, pace), fresh = hidden.length - found.left;
     hidden.forEach((_, k) => { if (found.count[k]) { source[k] = found.source[k]; set(k, REAL, found.colour[k * 3], found.colour[k * 3 + 1], found.colour[k * 3 + 2]); } });
     if (found.left) {
-      const limits = LIMITS[this.options.mode];
-      fromKeys(REAL, limits.kept);
-      fromKeys(PAINTED, limits.kept);
-      fromKeys(PATCHED, limits.patched, this.keys.slice(-2).reverse());
+      fromKeys(REAL, FITS);
+      fromKeys(PAINTED, FITS);
+      fromKeys(PATCHED, FITS, this.keys.slice(-2).reverse());
     }
 
     const filled = g.createImageData(area.width, area.height), kinds = new Uint8Array(view.mask.length);
@@ -82,6 +83,8 @@ export class SpotRepair {
     g.putImageData(filled, area.x, area.y, mark.x - area.x, mark.y - area.y, mark.width, mark.height);
     let painted = false;
     if (patched > hidden.length * SLIVER) {
+      // A leftover of an old painting would guide the AI, grow with each frame, and stay for good.
+      if (this.options.mode === 'best' && patched > hidden.length * AFRESH) for (const i of hidden) if (kinds[i] === PAINTED) kinds[i] = PATCHED;
       const rest: Mask = { ...mask, data: this.without(mask, view) };
       for (let n = 0; n < hidden.length; n++) if (kinds[hidden[n]] !== PATCHED) rest.data[this.place(hidden[n], mask)] = 0;
       for (const part of this.within(rest)) await this.paint(g, rest, part);
