@@ -32,6 +32,8 @@ export interface OpenedVideo {
   /** Shows the frame at a time. This canvas is drawn on again by `showFrame`. */
   frame: HTMLCanvasElement;
   first: Span;
+  /** About how many frames there are each second. */
+  rate: number;
   close(): void;
 }
 
@@ -61,7 +63,7 @@ export async function openVideo(file: File): Promise<OpenedVideo> {
     if (await track.hasHighDynamicRange()) losses.push('hdr');
 
     const opened: OpenedVideo = {
-      file, name: file.name, width, height, duration, track, sound: keepsSound ? sound : null, container, codec, bitrate, losses,
+      file, name: file.name, width, height, duration, track, sound: keepsSound ? sound : null, container, codec, bitrate, losses, rate: stats.averagePacketRate || 30,
       frame: newCanvas(width, height), first: { start: 0, end: 0 },
       close: () => { input.dispose(); opened.frame.width = opened.frame.height = 0; },
     };

@@ -1,13 +1,12 @@
 import { MkvOutputFormat, NullTarget, Output, VideoSample, VideoSampleSink, VideoSampleSource } from 'mediabunny';
-import type { AiUnavailable, Mode, Pixels, RepairOptions } from '../engine/repair';
-import type { Mask } from '../masks/mask';
+import type { AiUnavailable, Mode, RepairOptions } from '../engine/repair';
 import { splitMask } from '../masks/regions';
 import type { MaskSource } from '../masks/source';
+import { Ahead, areaFor } from './ahead';
 import { join } from './mux';
 import type { OpenedVideo } from './open';
 import type { Part, PartShelf } from './parts';
-import { Patch, type PatchOptions } from './patch';
-import { greyOf, isCut, THUMB } from './scene-cut';
+import { SpotRepair, type SpotOptions } from './spot';
 
 /** A piece is closed after this much video, or this much waiting, whichever comes first. Little is lost when work stops. */
 const PIECE = 2, PATIENCE = 90_000;
@@ -26,7 +25,7 @@ export interface VideoOptions extends Pick<RepairOptions, 'signal' | 'onStatus' 
 export async function processVideo(video: OpenedVideo, masks: MaskSource, parts: PartShelf, opts: VideoOptions): Promise<Blob> {
   const { width, height, track } = video, { signal, onProgress } = opts;
   const from = opts.from ?? 0, to = Math.min(opts.to ?? Infinity, video.duration);
-  const repairing: PatchOptions = { mode: opts.mode, signal, onStatus: opts.onStatus, painter: opts.painter, onFallback: (why) => opts.onFallback?.(why) };
+  const repairing: SpotOptions = { mode: opts.mode, signal, onStatus: opts.onStatus, painter: opts.painter, onFallback: (why) => opts.onFallback?.(why) };
   const began = performance.now(), start = Math.max(from, parts.reached), length = Math.max(1e-6, to - from);
   const report = (time: number) => {
     const elapsed = performance.now() - began, did = time - start;
@@ -34,8 +33,9 @@ export async function processVideo(video: OpenedVideo, masks: MaskSource, parts:
   };
 
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { alpha: false })!;
-  const thumb = new OffscreenCanvas(THUMB.width, THUMB.height).getContext('2d', { willReadFrequently: true })!;
-  let mask: Mask | null = null, patches: Patch[] = [], before: Float32Array | null = null, piece: Piece | null = null;
+  const spots = splitMask(masks.all).map((mark) => ({ mark, area: areaFor(mark, video) })), repairs = spots.map((spot) => new SpotRepair(video, spot, repairing));
+  const ahead = new Ahead(video, masks, spots, start, video.rate);
+  let piece: Piece | null = null;
   try {
     report(start);
     if (start < to) for await (const sample of new VideoSampleSink(track).samples(Math.max(start, await track.getFirstTimestamp()), to)) {
@@ -45,17 +45,8 @@ export async function processVideo(video: OpenedVideo, masks: MaskSource, parts:
         if (sample.timestamp <= parts.reached + 1e-6 || sample.timestamp + sample.duration <= from) continue;
         sample.draw(g, 0, 0, width, height);
 
-        thumb.drawImage(canvas, 0, 0, THUMB.width, THUMB.height);
-        const grey = greyOf(thumb.getImageData(0, 0, THUMB.width, THUMB.height).data), newScene = !!before && isCut(before, grey);
-        before = grey;
-
-        const wanted = await masks.maskAt({ start: sample.timestamp, end: sample.timestamp + sample.duration }, () => g.getImageData(0, 0, width, height));
-        if (wanted !== mask) {
-          mask = wanted;
-          // A mark that was already there keeps its repair, so it doesn't jump when another one comes or goes.
-          patches = splitMask(wanted).map((mark) => patches.find((p) => p.goesOnIn(wanted, mark)) ?? new Patch(video, wanted, mark, repairing));
-        }
-        for (const patch of patches) await mend(g, patch, newScene);
+        const { frame, near } = await ahead.at(sample.timestamp);
+        for (const [i, repair] of repairs.entries()) await repair.apply(g, frame.mask, near(i), frame.cut);
 
         piece ??= new Piece(video);
         await piece.add(canvas, Math.max(sample.timestamp, from), sample.duration);
@@ -72,15 +63,9 @@ export async function processVideo(video: OpenedVideo, masks: MaskSource, parts:
     throw error;
   } finally {
     await piece?.drop();
+    await ahead.close();
     canvas.width = canvas.height = 0;
   }
-}
-
-/** Repairs one marked spot on the frame. Only the area around it is read, which is much quicker than the whole frame. */
-async function mend(g: OffscreenCanvasRenderingContext2D, patch: Patch, newScene: boolean) {
-  const { area, mark } = patch, image = g.getImageData(area.x, area.y, area.width, area.height);
-  await patch.apply(image as Pixels, newScene);
-  g.putImageData(image, area.x, area.y, mark.x - area.x, mark.y - area.y, mark.width, mark.height);
 }
 
 /** A stretch of finished video that can be played from its first frame, so pieces can be made in separate sittings. */

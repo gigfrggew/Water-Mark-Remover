@@ -87,6 +87,26 @@ test('a mark with its own time changes nothing before or after it', async ({ pag
   expect(marks[2]).toBeGreaterThan(225);
 });
 
+test('a moving picture gets its real background back', async ({ page }) => {
+  // In moving.mp4 the background slides 6 pixels a frame, so what the mark hides is seen a moment later or earlier.
+  const wrong = await page.evaluate(async (b64) => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { openVideo, showFrame } = await load('/src/video/open.ts'), { processVideo } = await load('/src/video/process.ts'), { memoryShelf } = await load('/src/video/parts.ts'), { timedMask } = await load('/src/masks/source.ts');
+    const video = await openVideo(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x'));
+    const made = await openVideo(new File([await processVideo(video, timedMask(320, 180, [{ kind: 'box', from: { x: 196, y: 116 }, to: { x: 284, y: 154 } }]), memoryShelf(), { mode: 'fast' })], 'y'));
+    const out = [];
+    for (const n of [4, 12, 20, 30]) {
+      await showFrame(made, (n + 0.5) / 24);
+      const { data } = made.frame.getContext('2d').getImageData(200, 120, 80, 30);
+      let sum = 0;
+      for (let i = 0; i < 2400; i++) { const x = 200 + i % 80, y = 120 + Math.floor(i / 80); sum += Math.abs(data[i * 4] - (110 + 50 * Math.sin((x + 6 * n) / 9))) + Math.abs(data[i * 4 + 1] - (110 + 50 * Math.cos(y / 7))); }
+      out.push(sum / 4800);
+    }
+    return out;
+  }, clip('moving.mp4').b64);
+  for (const off of wrong) expect(off).toBeLessThan(9);
+});
+
 test('each scene is repaired from its own colours', async ({ page }) => {
   const { after } = await clean(page, 'scenes.mp4');
   const [, blue, green] = after.looks.map(({ mark }) => mark);
@@ -131,13 +151,13 @@ test('pieces from a different encoder are refused instead of making a broken fil
 });
 
 test('the AI paints the frames in Best mode', async ({ page }) => {
-  const { after, fallbacks } = await clean(page, 'moving.mp4', { mode: 'best', painter: 'green', to: 0.5 });
+  const { after, fallbacks } = await clean(page, 'still.mp4', { mode: 'best', painter: 'green', to: 0.5 });
   expect(fallbacks).toEqual([]);
   for (const { mark } of after.looks) { expect(mark[1]).toBeGreaterThan(200); expect(mark[0]).toBeLessThan(60); }
 });
 
 test('if the AI breaks, Fast mode finishes the video and says so once', async ({ page }) => {
-  const made = await clean(page, 'moving.mp4', { mode: 'best', painter: 'broken', to: 0.5 });
+  const made = await clean(page, 'still.mp4', { mode: 'best', painter: 'broken', to: 0.5 });
   expect(made.fallbacks).toEqual(['device']);
   markGone(made);
 });
