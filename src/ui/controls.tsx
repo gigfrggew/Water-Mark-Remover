@@ -20,7 +20,7 @@ const FORMATS: Record<OutputType, string> = { 'image/png': 'PNG', 'image/jpeg': 
 export function FileButton(props: { label: string; class?: string; disabled?: boolean; children: ComponentChildren; onFile: (file: File) => void }) {
   return (
     <label class={`control ${props.class ?? ''}`}>
-      <input class="sr-only" type="file" accept="image/png,image/jpeg,image/webp" aria-label={props.label} disabled={props.disabled}
+      <input class="sr-only" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm" aria-label={props.label} disabled={props.disabled}
         onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = ''; // So choosing the same file again still counts.
@@ -31,7 +31,7 @@ export function FileButton(props: { label: string; class?: string; disabled?: bo
   );
 }
 
-function Choice<T extends string>(props: { group: string; value: T; now: T; onPick: (value: T) => void; input?: RefObject<HTMLInputElement | null>; children: ComponentChildren }) {
+export function Choice<T extends string>(props: { group: string; value: T; now: T; onPick: (value: T) => void; input?: RefObject<HTMLInputElement | null>; children: ComponentChildren }) {
   return (
     <label class="control choice">
       <input ref={props.input} class="sr-only" type="radio" name={props.group} checked={props.value === props.now} onChange={() => props.onPick(props.value)} />
@@ -40,7 +40,7 @@ function Choice<T extends string>(props: { group: string; value: T; now: T; onPi
   );
 }
 
-interface MarkProps {
+export interface MarkProps {
   tool: Tool; onTool: (tool: Tool) => void;
   brushSize: number; onBrushSize: (size: number) => void;
   canUndo: boolean; onUndo: () => void;
@@ -50,6 +50,9 @@ interface MarkProps {
   mode?: Mode; onMode: (mode: Mode) => void;
   /** What is happening, or what pressing the button will do. */
   hint: string;
+  removeLabel?: string; cancelLabel?: string;
+  /** Another button beside the main one. */
+  extra?: ComponentChildren;
 }
 
 /** When the button that was pressed is gone, gives keyboard users a new place to stand. Disabled buttons can't take it, so it waits for the work to end. */
@@ -82,14 +85,15 @@ export function MarkControls(p: MarkProps) {
       <div class="finish">
         <p class="hint" id="remove-hint">{p.hint}</p>
         <div class="go">
-          {p.removing ? <button key="cancel" type="button" onClick={p.onCancel}>Cancel</button>
+          {p.removing ? <button key="cancel" type="button" onClick={p.onCancel}>{p.cancelLabel ?? 'Cancel'}</button>
             : p.mode && <fieldset key="mode" class="segments">
               <legend class="sr-only">Repair with</legend>
               <Choice group="mode" value="best" now={p.mode} onPick={p.onMode}><span>AI</span></Choice>
               <Choice group="mode" value="fast" now={p.mode} onPick={p.onMode}><span>Fast</span></Choice>
             </fieldset>}
+          {!p.removing && p.extra}
           <button key="remove" type="button" class="primary remove" aria-describedby="remove-hint" disabled={!p.marked || p.busy} onClick={p.onRemove}>
-            {p.removing ? 'Removing…' : 'Remove watermark'}
+            {p.removing ? 'Removing…' : p.removeLabel ?? 'Remove watermark'}
           </button>
         </div>
       </div>
@@ -149,8 +153,8 @@ export function ReplaceDialog({ onKeep, onReplace }: { onKeep: () => void; onRep
   const dialog = useModal();
   return (
     <dialog ref={dialog} aria-labelledby="replace-title" onCancel={(e) => { e.preventDefault(); onKeep(); }}>
-      <h2 id="replace-title">Replace this picture?</h2>
-      <p>Your work on it hasn't been saved.</p>
+      <h2 id="replace-title">Replace your work?</h2>
+      <p>What you have open hasn't been saved.</p>
       <div class="row even">
         <button type="button" onClick={onReplace}>Replace it</button>
         <button type="button" class="primary" autofocus onClick={onKeep}>Keep working</button>

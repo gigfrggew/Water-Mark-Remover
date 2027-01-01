@@ -83,7 +83,7 @@ header {
   grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: calc(4px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(12px, env(safe-area-inset-left));
 }
-header .control { border-color: transparent; background: none; }
+header .control { flex: none; border-color: transparent; background: none; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 15px; }
 .picture { grid-area: picture; position: relative; background: var(--stage); }
 .panel {
@@ -121,6 +121,19 @@ dialog ol { text-align: left; margin: 10px 0 20px; padding-left: 22px; }
 dialog li { margin: 6px 0; }
 dialog .row > button { min-height: 48px; }
 
+/* Video */
+.filmed { display: flex; flex-direction: column; }
+.screen { position: relative; flex: 1; min-height: 0; }
+.times { display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--panel); }
+.times .hint { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.go > button { padding: 0 12px; }
+.player { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.player video { flex: 1; min-height: 0; width: 100%; background: #000; }
+.sides { margin: 6px auto; width: min(260px, 90%); }
+.sides .choice { min-height: 44px; }
+.unfinished { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; width: 100%; max-width: 440px; margin: 0 auto 12px; font-size: 14px; }
+.file { display: inline-block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
 /* Wide screens: controls in a side panel */
 @media (min-width: 900px) {
   .editor { grid-template: 'head head' auto 'picture panel' minmax(0, 1fr) / minmax(0, 1fr) 300px; }
@@ -139,6 +152,8 @@ dialog .row > button { min-height: 48px; }
   .tools .choice { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: 0 6px; font-size: 13px; }
   .tools kbd { display: none; }
   .welcome { gap: 8px; }
+  /* No room for both. This comes back once the video is dealt with. */
+  .unfinished ~ .offline { display: none; }
   .offline { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; max-width: none; margin-bottom: 8px; }
 }
 @media (pointer: coarse) { .mouse-only { display: none; } }

@@ -11,8 +11,8 @@ export default defineConfig({
   timeout: 30_000,
   use: { channel: 'chrome' },
   projects: [
-    { name: 'modules', testMatch: 'image.spec.ts', use: { baseURL: DEV } },
-    { name: 'app', testMatch: ['editor.spec.ts', 'layout.spec.ts', 'worst-case.spec.ts', 'ai.spec.ts', 'offline.spec.ts'], use: { baseURL: BUILT } },
+    { name: 'modules', testMatch: ['image.spec.ts', 'video.spec.ts'], use: { baseURL: DEV } },
+    { name: 'app', testMatch: ['editor.spec.ts', 'layout.spec.ts', 'worst-case.spec.ts', 'ai.spec.ts', 'offline.spec.ts', 'video-app.spec.ts'], use: { baseURL: BUILT } },
     // Slow, and needs the real AI from `npm run build`, so it only runs when asked for: npm run test:ai
     { name: 'real-ai', testDir: 'tests/ai', use: { baseURL: BUILT } },
   ],

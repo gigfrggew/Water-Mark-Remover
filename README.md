@@ -4,7 +4,7 @@ A lightweight web app that removes watermarks, logos, date stamps and text from 
 
 Only edit content you own or have permission to edit.
 
-**Status:** Phases 1 (editor), 2 (AI repair) and 3 (offline and installable) of 7 are done. Video is next.
+**Status:** Phases 1 (editor), 2 (AI repair) and 3 (offline and installable) of 7 are done. Phase 4 (video) is built and waiting to be tested by hand.
 
 **New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, and [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, in simple words.
 
@@ -17,13 +17,17 @@ Only edit content you own or have permission to edit.
 - Layouts for phones, tablets and computers, in portrait and landscape
 - Repair with **AI**, which paints what was behind the mark, or **Fast**, which copies matching texture from the picture
 - See progress and the time taken, and cancel at any moment
+- Clean videos (MP4, MOV, WebM): up to 2 minutes on computers and 30 seconds on phones, with a 5-second preview. The size, timing and sound stay the same
+- Stop a video and continue later, even after closing the tab
 - Install it like a normal app, and use it without internet once it says **Ready for offline use**
 
 The AI downloads once (41 MB), the first time a mark needs it, then stays on the device. Plain backgrounds never need it. It runs on the graphics chip, or on the processor where that isn't possible. If it can't run or download, Fast mode steps in and the app says why.
 
 **Tip:** for big text, brush over just the letters instead of drawing one box around them. The AI then sees the picture between the letters and repairs it much better. Cover each letter fully: any bit left out stays and can spread.
 
-**Known limits:** one box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
+**Videos:** the mark must stay in one place. Fast mode is the default. AI repaints only when the picture around the mark changes, so it is quick on still backgrounds but can take hours on moving ones. Try a preview first.
+
+**Known limits:** HDR videos are saved with standard colours, and one unfinished video is kept at a time. One box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 
 ## Run it
 
@@ -32,6 +36,7 @@ You need [Node.js](https://nodejs.org) 22.12 or newer (not 23 or 25), Git and Go
 ```
 git clone https://github.com/gigfrggew/Water-Mark-Remover.git
 cd Water-Mark-Remover
+git checkout phase-4-video
 npm ci
 npm run dev
 ```
@@ -61,16 +66,24 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 | `src/offline`, `src/sw.ts` | Keeping the app on the device, updates and installing |
 | `src/masks` | Marks, undo history, and splitting marks into areas |
 | `src/image` | Opening, cleaning and saving pictures |
+| `src/video` | Opening, cleaning and joining videos, and saved progress |
 | `src/ui` | The screens, drawing and gestures |
-| `scripts` | `prepare-ai.mjs` gets the AI ready to serve; `simplify-model.mjs` makes it load faster |
+| `scripts` | `prepare-ai.mjs` gets the AI ready to serve; `simplify-model.mjs` makes it load faster; `make-test-videos.sh` makes the test clips |
 | `tests` | Unit tests, browser tests and generated test pictures |
 | `docs/superpowers` | [The full plan](docs/superpowers/specs/2026-12-31-watermark-remover-design.md) and [the Phase 1 task list](docs/superpowers/plans/2026-12-31-phase-1-editor.md), and [the Phase 2 one](docs/superpowers/plans/2026-12-31-phase-2-ai-repair.md) |
 
 ## Carry on from here
 
-`main` holds the approved Phases 1 to 3. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
+`main` holds the approved Phases 1 to 3. `phase-4-video` holds Phase 4. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**Next is Phase 4, video.**
+**To approve Phase 4, try these by hand** with clips of 10 to 30 seconds:
+
+- [ ] A clip with a still background, a moving one, and one with scene cuts
+- [ ] The preview looks like the final video
+- [ ] The sound is in step, and the width and height are unchanged
+- [ ] Close the tab halfway, open the app again and press Continue
+- [ ] The speed is acceptable on your computer
+- [ ] A clip filmed on a phone
 
 **Left for later**
 
@@ -78,6 +91,7 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 - Saved pictures lose hidden details such as date and location, and wide-colour photos are saved as standard colour.
 - On iPhone, Save image downloads the file and Share is the second button. The plan wanted the share sheet first.
 - Phase 3 was tested by hand on a computer. Installing and airplane mode on a phone are still to be tested, and need a secure (HTTPS) address.
+- Video has only been run in Chrome on a computer, not on a phone.
 - Not yet run in Safari or Firefox. The Safari install steps are written from the plan, not tried on a real device.
 - A browser may still clear saved files when a device runs very low on space. The app then downloads them again.
 - The host must not cache `sw.js` for long, or updates arrive late.

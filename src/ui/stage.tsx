@@ -7,6 +7,8 @@ export type Tool = 'box' | 'brush' | 'eraser' | 'move';
 
 interface Props {
   picture: HTMLCanvasElement;
+  /** Change this when something else has been drawn on `picture`. */
+  frame?: number;
   /** The cleaned picture. While present, the stage compares instead of marking. */
   cleaned: HTMLCanvasElement | null;
   edits: readonly Edit[];
@@ -37,7 +39,7 @@ export function Stage(props: Props) {
   }, []);
   // A new picture starts centred. Other changes to what is shown need a redraw, and nothing else does: on a large photo each one is slow.
   useLayoutEffect(() => controller.current!.refit(), [props.picture]);
-  useLayoutEffect(() => controller.current!.redraw(), [props.cleaned, props.edits, props.tool, props.brushSize, props.split]);
+  useLayoutEffect(() => controller.current!.redraw(), [props.cleaned, props.frame, props.edits, props.tool, props.brushSize, props.split]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
