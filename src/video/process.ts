@@ -35,12 +35,11 @@ export async function processVideo(video: OpenedVideo, masks: MaskSource, parts:
 
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { alpha: false })!;
   const thumb = new OffscreenCanvas(THUMB.width, THUMB.height).getContext('2d', { willReadFrequently: true })!;
-  let mask: Mask | null = null, patches: Patch[] = [], before: Float32Array | null = null, piece: Piece | null = null, index = -1;
+  let mask: Mask | null = null, patches: Patch[] = [], before: Float32Array | null = null, piece: Piece | null = null;
   try {
     report(start);
     if (start < to) for await (const sample of new VideoSampleSink(track).samples(Math.max(start, await track.getFirstTimestamp()), to)) {
       try {
-        index++;
         signal?.throwIfAborted();
         // The first frame can begin before the stretch. Frames that were finished earlier are skipped.
         if (sample.timestamp <= parts.reached + 1e-6 || sample.timestamp + sample.duration <= from) continue;
@@ -50,10 +49,11 @@ export async function processVideo(video: OpenedVideo, masks: MaskSource, parts:
         const grey = greyOf(thumb.getImageData(0, 0, THUMB.width, THUMB.height).data), newScene = !!before && isCut(before, grey);
         before = grey;
 
-        const wanted = await masks.maskAt(index, () => g.getImageData(0, 0, width, height));
+        const wanted = await masks.maskAt({ start: sample.timestamp, end: sample.timestamp + sample.duration }, () => g.getImageData(0, 0, width, height));
         if (wanted !== mask) {
           mask = wanted;
-          patches = splitMask(wanted).map((mark) => new Patch(video, wanted, mark, repairing));
+          // A mark that was already there keeps its repair, so it doesn't jump when another one comes or goes.
+          patches = splitMask(wanted).map((mark) => patches.find((p) => p.goesOnIn(wanted, mark)) ?? new Patch(video, wanted, mark, repairing));
         }
         for (const patch of patches) await mend(g, patch, newScene);
 

@@ -15,6 +15,13 @@ export function timeLeft(ms: number): string {
 /** A moment in a video, such as 1:05. */
 export const clock = (time: number) => `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
 
+/** A moment to a tenth of a second, such as 1:05.3. */
+export const exact = (time: number) => { const tenths = Math.floor(time * 10 + 0.01); return `${clock(tenths / 10)}.${tenths % 10}`; };
+
+/** When a mark is there, such as "0:03.0 to end". */
+export const during = ({ from, to }: { from: number; to: number }) =>
+  from === 0 && to === Infinity ? 'whole video' : `${from === 0 ? 'start' : exact(from)} to ${to === Infinity ? 'end' : exact(to)}`;
+
 const percent = (share: number) => `${Math.floor(share * 100)}%`;
 export const aiHint = (ai: AiStatus, progress: number) =>
   ai.step === 'download' ? `Loading the AI, ${percent(ai.done)}`

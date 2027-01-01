@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { thin, type Edit, type Point } from '../masks/edits';
+import type { Rect } from '../masks/mask';
 import { Icon } from './icons';
 import { fit, pan, toImage, toStage, zoomAt, type Size, type View } from './view';
 
@@ -12,6 +13,8 @@ interface Props {
   /** The cleaned picture. While present, the stage compares instead of marking. */
   cleaned: HTMLCanvasElement | null;
   edits: readonly Edit[];
+  /** Gets a frame around it, to tell it from the others. */
+  picked?: Rect | null;
   tool: Tool;
   /** Brush width in screen pixels, so it feels the same at every zoom. */
   brushSize: number;
@@ -39,7 +42,7 @@ export function Stage(props: Props) {
   }, []);
   // A new picture starts centred. Other changes to what is shown need a redraw, and nothing else does: on a large photo each one is slow.
   useLayoutEffect(() => controller.current!.refit(), [props.picture]);
-  useLayoutEffect(() => controller.current!.redraw(), [props.cleaned, props.frame, props.edits, props.tool, props.brushSize, props.split]);
+  useLayoutEffect(() => controller.current!.redraw(), [props.cleaned, props.frame, props.edits, props.picked?.x, props.picked?.y, props.picked?.width, props.picked?.height, props.tool, props.brushSize, props.split]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -117,7 +120,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
   function extend(edit: Edit, at: Point): Edit {
     const p = toImage(view, at);
     if (edit.kind === 'box') return { ...edit, to: p };
-    edit.points.push(p);
+    if (edit.kind === 'stroke') edit.points.push(p);
     return edit;
   }
   function finish(edit: Edit) {
@@ -275,7 +278,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
 
   /** The picture with the red film over it. Used for the stage, and again for the magnifier. */
   function paint(to: CanvasRenderingContext2D, v: View, magnify: number) {
-    const { cleaned, picture, edits } = latest.current;
+    const { cleaned, picture, edits, picked } = latest.current;
     drawPicture(to, v, cleaned ?? picture);
     if (cleaned) return;
     const f = film.getContext('2d')!, current = gesture.kind === 'draw' ? [gesture.edit] : [];
@@ -291,6 +294,7 @@ function createStage(canvas: HTMLCanvasElement, latest: { current: Props }) {
     to.globalAlpha = 0.55;
     to.drawImage(film, 0, 0, size.width, size.height);
     to.globalAlpha = 1;
+    if (picked) outline(to, v, picked, { x: picked.x + picked.width, y: picked.y + picked.height }, magnify);
     for (const edit of current) if (edit.kind === 'box') outline(to, v, edit.from, edit.to, magnify);
   }
 
@@ -353,6 +357,7 @@ function drawEdit(f: CanvasRenderingContext2D, v: View, edit: Edit) {
     f.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
     return;
   }
+  if (edit.kind !== 'stroke') return;
   f.globalCompositeOperation = edit.erase ? 'destination-out' : 'source-over';
   f.lineCap = f.lineJoin = 'round';
   f.lineWidth = edit.radius * 2 * v.scale;

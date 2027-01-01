@@ -25,3 +25,12 @@
 - The result is MP4 (H.264) for MP4 and MOV, and WebM for WebM.
 - Sideways phone videos are saved upright. HDR videos are saved in standard colour, and the app says so.
 - One unfinished video is kept at a time.
+
+## Better results, step by step
+
+Each step is tested by hand and approved before the next one starts.
+
+- [x] **4A, time per mark:** each mark has a start and an end, and frames outside that time are not repaired. What is red on a frame is what will be removed from it. Setting a time is an edit like any other, so undo and resume work with it.
+- [ ] **4B, real background:** follow the camera and take the covered pixels from nearby frames that show them, never across a scene cut.
+- [ ] **4C, one repair carried along:** repair a spot no frame shows once, move that repair with the picture, and redo it when it stops fitting.
+- [ ] **4D, a smaller AI:** compare MI-GAN with the current AI, and keep it only if it is faster and looks as good.

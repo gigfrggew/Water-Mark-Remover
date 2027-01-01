@@ -92,6 +92,7 @@ test('an unfinished video can be thrown away', async ({ page }) => {
   await expect(page.getByText('Your progress is saved')).toBeVisible();
   await page.goto('/');
   await button(page, 'Discard').click();
+  await expect(button(page, 'Discard')).toHaveCount(0); // it is gone once the pieces are
   await page.reload();
   await expect(page.getByLabel('Choose an image or video')).toBeAttached();
   await expect(page.getByText('% done')).toHaveCount(0);
@@ -121,6 +122,95 @@ test('the slider shows other frames to mark on', async ({ page }) => {
   await expect.poll(colour).not.toEqual(first);
   const [, , blue] = await colour();
   expect(blue).toBeGreaterThan(120);
+});
+
+const marks = (page: Page) => page.getByLabel('Mark to set the time of');
+const markName = (page: Page) => marks(page).evaluate((s: HTMLSelectElement) => s.selectedOptions[0].text);
+/** How much redder than green the middle of the clip's mark looks. */
+const redness = (page: Page) => stage(page).evaluate((c: HTMLCanvasElement) => {
+  const r = devicePixelRatio, w = c.width / r, h = c.height / r, scale = Math.min(1, (w - 32) / 320, (h - 32) / 180);
+  const [red, green] = c.getContext('2d')!.getImageData((w / 2 + 80 * scale) * r, (h / 2 + 45 * scale) * r, 1, 1).data;
+  return red - green;
+});
+
+test('a mark gets a start and an end, shows red only then, and undo takes that back', async ({ page }) => {
+  await page.goto('/');
+  await openClip(page);
+  await expect(marks(page)).toBeDisabled();
+  await markClip(page);
+  await expect.poll(() => markName(page)).toBe('1 · whole video');
+  await page.getByLabel('Frame to mark').fill('1');
+  await button(page, 'Starts here').click();
+  await expect.poll(() => markName(page)).toBe('1 · 0:01.0 to end');
+  await expect.poll(() => redness(page)).toBeGreaterThan(60);
+  await button(page, 'Previous frame').click();
+  await expect.poll(() => redness(page)).toBeLessThan(20);
+  await button(page, 'Next frame').click();
+  await expect.poll(() => redness(page)).toBeGreaterThan(60);
+  await page.getByLabel('Frame to mark').fill('2');
+  await button(page, 'Ends here').click();
+  await expect.poll(() => markName(page)).toBe('1 · 0:01.0 to 0:02.0');
+  await button(page, 'Next frame').click();
+  await expect.poll(() => redness(page)).toBeLessThan(20);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => markName(page)).toBe('1 · whole video');
+});
+
+test('each mark has its own time, and choosing one goes to where it is', async ({ page }) => {
+  await page.goto('/');
+  await openClip(page);
+  await markClip(page);
+  await page.getByLabel('Frame to mark').fill('2');
+  const b = (await stage(page).boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2 - 90, b.y + b.height / 2 - 40); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 - 50, b.y + b.height / 2 - 20, { steps: 3 }); await page.mouse.up();
+  await button(page, 'Starts here').click();
+  await expect(marks(page).locator('option')).toHaveText(['1 · whole video', '2 · 0:02.0 to end']);
+  await page.getByLabel('Frame to mark').fill('0');
+  await marks(page).selectOption({ index: 0 });
+  await expect(page.getByLabel('Frame to mark')).toHaveValue('0');
+  await marks(page).selectOption({ index: 1 });
+  await expect(page.getByLabel('Frame to mark')).toHaveValue('2');
+});
+
+test('strokes painted close together on one frame are one mark', async ({ page }) => {
+  await page.goto('/');
+  await openClip(page);
+  await page.keyboard.press('b');
+  const b = (await stage(page).boundingBox())!, tap = async (x: number) => { await page.mouse.move(b.x + b.width / 2 + x, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + x + 5, b.y + b.height / 2); await page.mouse.up(); };
+  await tap(-120); await tap(-70);
+  await expect(marks(page).locator('option')).toHaveCount(1);
+  await tap(110);
+  await expect(marks(page).locator('option')).toHaveCount(2);
+  await button(page, 'Next frame').click();
+  await expect(page.getByLabel('Frame to mark')).not.toHaveValue('0');
+  await page.waitForTimeout(100);
+  await tap(100);
+  await expect(marks(page).locator('option')).toHaveCount(3);
+});
+
+test('the finished video is cleaned only while the mark is there, also when continued in a new tab', async ({ page, context }) => {
+  await slowly(page);
+  await page.goto('/');
+  await openClip(page);
+  await markClip(page);
+  await page.getByLabel('Frame to mark').fill('1');
+  await button(page, 'Starts here').click();
+  await expect.poll(() => markName(page)).toBe('1 · 0:01.0 to end');
+  await whole(page).click();
+  await expect(page.getByText(/^Working, (6[89]|7\d|8\d)%/)).toBeVisible({ timeout: 15_000 });
+  await button(page, 'Stop').click();
+  await expect(page.getByText('Your progress is saved')).toBeVisible();
+  await page.close({ runBeforeUnload: false });
+  const later = await context.newPage();
+  await later.goto('/');
+  await button(later, 'Continue').click();
+  await expect.poll(() => markName(later)).toBe('1 · 0:01.0 to end');
+  await later.getByRole('button', { name: /^Continue from/ }).click();
+  await expect(later.locator('.note', { hasText: /^Done in / })).toBeVisible();
+  expect(await shownMark(later)).toBeGreaterThan(225);
+  await later.locator('video').evaluate((v: HTMLVideoElement) => new Promise((done) => { v.onseeked = done; v.currentTime = 2; }));
+  expect(await shownMark(later)).toBeLessThan(190);
 });
 
 test('undo goes back from the result to the marks', async ({ page }) => {

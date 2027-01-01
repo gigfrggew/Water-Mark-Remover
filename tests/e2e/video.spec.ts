@@ -8,23 +8,24 @@ const BOX = { from: { x: 196, y: 116 }, to: { x: 284, y: 154 } };
 
 test.beforeEach(({ page }) => page.goto('/'));
 
-interface Ask { mode?: 'fast' | 'best'; from?: number; to?: number; box?: typeof BOX; painter?: 'green' | 'broken'; stopAt?: number }
+interface Ask { mode?: 'fast' | 'best'; from?: number; to?: number; box?: typeof BOX; during?: [number, number]; painter?: 'green' | 'broken'; stopAt?: number }
 /** Cleans a clip, then opens the result again and describes both. */
 const clean = (page: Page, name: string, ask: Ask = {}) => page.evaluate(async ({ b64, name, ask, BOX }) => {
   const load = (path: string) => import(/* @vite-ignore */ path);
   const { openVideo, showFrame } = await load('/src/video/open.ts'), { processVideo } = await load('/src/video/process.ts'), { startJob, findJob, storedShelf, memoryShelf } = await load('/src/video/parts.ts');
-  const { renderMask } = await load('/src/masks/edits.ts'), { fixedMask } = await load('/src/masks/source.ts'), { AiUnavailable } = await load('/src/engine/repair.ts');
+  const { timedMask } = await load('/src/masks/source.ts'), { AiUnavailable } = await load('/src/engine/repair.ts');
   // The same copy of the library that the app's code uses. Two copies don't recognise each other's objects.
   const { EncodedPacketSink } = await load((await (await fetch('/src/video/mux.ts')).text()).match(/from "([^"]*mediabunny[^"]*)"/)![1]);
   const file = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name);
-  const video = await openVideo(file), edits = [{ kind: 'box', ...(ask.box ?? BOX) }], mask = renderMask(video.width, video.height, edits);
+  const video = await openVideo(file), edits: any[] = [{ kind: 'box', ...(ask.box ?? BOX) }];
+  if (ask.during) edits.push({ kind: 'time', mark: 0, from: ask.during[0], to: ask.during[1] });
   const painter = ask.painter && (async (image: Float32Array, hole: Float32Array) => {
     if (ask.painter === 'broken') throw new AiUnavailable('device');
     const n = hole.length;
     return image.map((v, i) => (hole[i % n] ? (Math.floor(i / n) === 1 ? 250 : 0) : v * 255));
   });
   const shares: number[] = [], fallbacks: string[] = [];
-  const go = (shelf: unknown, signal?: AbortSignal, seen = (_: number) => {}) => processVideo(video, fixedMask(mask), shelf, {
+  const go = (shelf: unknown, signal?: AbortSignal, seen = (_: number) => {}) => processVideo(video, timedMask(video.width, video.height, edits), shelf, {
     mode: ask.mode ?? 'fast', from: ask.from, to: ask.to, painter, signal,
     onProgress: (done: number) => { shares.push(done); seen(done); }, onFallback: (why: Error) => fallbacks.push(why.message),
   });
@@ -77,6 +78,15 @@ for (const [name, what, type] of [['still.mp4', 'a still clip', 'video/mp4'], ['
   });
 }
 
+test('a mark with its own time changes nothing before or after it', async ({ page }) => {
+  // Looked at after 0, 1.5 and 2.95 seconds.
+  const { before, after } = await clean(page, 'still.mp4', { during: [1, 2] }), marks = after.looks.map(({ mark }) => Math.min(...mark));
+  expect(after.frames).toHaveLength(before.frames.length);
+  expect(marks[0]).toBeGreaterThan(225);
+  expect(marks[1]).toBeLessThan(190);
+  expect(marks[2]).toBeGreaterThan(225);
+});
+
 test('each scene is repaired from its own colours', async ({ page }) => {
   const { after } = await clean(page, 'scenes.mp4');
   const [, blue, green] = after.looks.map(({ mark }) => mark);
@@ -113,10 +123,10 @@ test('after a stop it carries on from the last finished piece', async ({ page })
 test('pieces from a different encoder are refused instead of making a broken file', async ({ page }) => {
   expect(await page.evaluate(async (b64) => {
     const load = (path: string) => import(/* @vite-ignore */ path);
-    const { openVideo } = await load('/src/video/open.ts'), { processVideo } = await load('/src/video/process.ts'), { memoryShelf } = await load('/src/video/parts.ts'), { fixedMask } = await load('/src/masks/source.ts'), { renderMask } = await load('/src/masks/edits.ts');
+    const { openVideo } = await load('/src/video/open.ts'), { processVideo } = await load('/src/video/process.ts'), { memoryShelf } = await load('/src/video/parts.ts'), { timedMask } = await load('/src/masks/source.ts');
     const video = await openVideo(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x')), shelf = memoryShelf(), add = shelf.add;
     shelf.add = function (part: any) { part.config = { ...part.config, description: this.reached > 0 ? part.config.description : new Uint8Array([1, 2, 3]) }; return add.call(this, part); };
-    return processVideo(video, fixedMask(renderMask(320, 180, [{ kind: 'box', from: { x: 196, y: 116 }, to: { x: 284, y: 154 } }])), shelf, { mode: 'fast' }).then(() => 'made', (e: Error) => e.name);
+    return processVideo(video, timedMask(320, 180, [{ kind: 'box', from: { x: 196, y: 116 }, to: { x: 284, y: 154 } }]), shelf, { mode: 'fast' }).then(() => 'made', (e: Error) => e.name);
   }, clip('still.mp4').b64)).toBe('PiecesDiffer');
 });
 

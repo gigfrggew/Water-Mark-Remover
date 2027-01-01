@@ -11,6 +11,9 @@ export class VideoError extends Error {
 /** The longest video accepted, in seconds. Phones may close a page that works for longer. */
 export const longest = () => (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches ? 30 : 120);
 
+/** When a frame is shown, in seconds. */
+export interface Span { start: number; end: number }
+
 export interface OpenedVideo {
   file: File;
   name: string;
@@ -28,6 +31,7 @@ export interface OpenedVideo {
   losses: ('sound' | 'hdr')[];
   /** Shows the frame at a time. This canvas is drawn on again by `showFrame`. */
   frame: HTMLCanvasElement;
+  first: Span;
   close(): void;
 }
 
@@ -58,10 +62,12 @@ export async function openVideo(file: File): Promise<OpenedVideo> {
 
     const opened: OpenedVideo = {
       file, name: file.name, width, height, duration, track, sound: keepsSound ? sound : null, container, codec, bitrate, losses,
-      frame: newCanvas(width, height),
+      frame: newCanvas(width, height), first: { start: 0, end: 0 },
       close: () => { input.dispose(); opened.frame.width = opened.frame.height = 0; },
     };
-    if (!await showFrame(opened, 0)) throw new VideoError('damaged');
+    const first = await showFrame(opened, 0);
+    if (!first) throw new VideoError('damaged');
+    opened.first = first;
     return opened;
   } catch (error) {
     input.dispose();
@@ -69,12 +75,13 @@ export async function openVideo(file: File): Promise<OpenedVideo> {
   }
 }
 
-/** Draws the frame shown at `time` on the video's canvas. False when there is none. */
-export async function showFrame({ track, frame, width, height }: OpenedVideo, time: number, wanted = () => true): Promise<boolean> {
+/** Draws the frame shown at `time` on the video's canvas, and says when it is shown. Null when there is none. */
+export async function showFrame({ track, frame, width, height }: OpenedVideo, time: number, wanted = () => true): Promise<Span | null> {
   const sink = new VideoSampleSink(track);
   const sample = await sink.getSample(time) ?? await sink.getSample(await track.getFirstTimestamp());
-  if (!sample) return false;
+  if (!sample) return null;
   if (wanted()) sample.draw(frame.getContext('2d')!, 0, 0, width, height);
+  const span = { start: sample.timestamp, end: sample.timestamp + sample.duration };
   sample.close();
-  return true;
+  return span;
 }

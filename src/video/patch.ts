@@ -14,7 +14,7 @@ export interface PatchOptions extends RepairOptions {
 export class Patch {
   /** The part of the frame this needs to see. */
   readonly area: Rect;
-  private readonly mask: Mask;
+  private mask: Mask;
   private readonly inside: Rect;
   /** The last real repair, and what surrounded it then. New frames are always compared with this, so small errors can't add up. */
   private made: { colour: Float32Array; seen: Surroundings } | null = null;
@@ -27,6 +27,16 @@ export class Patch {
     this.area = options.mode === 'best' ? around(mark, frame) : surroundings(mark, frame);
     this.mask = maskFor(whole, this.area, mark);
     this.inside = { ...mark, x: mark.x - this.area.x, y: mark.y - this.area.y };
+  }
+
+  /** Whether this is still the same spot in another mask. If so, it goes on with what is marked around it there. */
+  goesOnIn(whole: Mask, { x, y, width, height }: Rect): boolean {
+    const { mark } = this;
+    if (x !== mark.x || y !== mark.y || width !== mark.width || height !== mark.height) return false;
+    const next = maskFor(whole, this.area, mark);
+    if (next.data.some((v, i) => (v === 255) !== (this.mask.data[i] === 255))) return false;
+    this.mask = next;
+    return true;
   }
 
   /** Repairs `image`, which shows `area`, in place. */

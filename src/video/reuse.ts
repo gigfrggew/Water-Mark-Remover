@@ -40,7 +40,8 @@ export function compare(then: Surroundings, now: Surroundings): Change {
   const shift: Change['shift'] = [0, 0, 0];
   let blocks = 0, changed = 0;
   for (let i = 0; i < then.length; i += 3) {
-    if (Number.isNaN(then[i])) continue;
+    // Another mark may have come or gone here, so there is nothing to compare.
+    if (Number.isNaN(then[i]) || Number.isNaN(now[i])) continue;
     blocks++;
     let most = 0;
     for (let c = 0; c < 3; c++) {

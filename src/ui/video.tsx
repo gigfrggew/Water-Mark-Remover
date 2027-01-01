@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AiStatus, AiUnavailable, Mode } from '../engine/repair';
 import { NothingToRepairFrom } from '../engine/repair';
 import type { Edit } from '../masks/edits';
-import { renderMask } from '../masks/edits';
-import { fixedMask } from '../masks/source';
+import { timedMask } from '../masks/source';
+import { boundsOf, drawingOf, editsAt, fullestMasks, isOn, marksOf, near, retime, type Timed } from '../masks/timing';
 import { NothingMarked } from '../image/remove';
 import { download } from '../image/save';
 import { showFrame, type OpenedVideo } from '../video/open';
@@ -12,7 +12,7 @@ import { processVideo } from '../video/process';
 import { Choice, MarkControls, type MarkProps } from './controls';
 import { Icon } from './icons';
 import { Stage } from './stage';
-import { aiHint, clock, FALLBACK, seconds, timeLeft } from './words';
+import { aiHint, clock, during, exact, FALLBACK, seconds, timeLeft } from './words';
 
 const PREVIEW = 5;
 
@@ -41,6 +41,11 @@ export function VideoScreen({ video, resume, marks, edits, onEdit, canUseAi, aiS
   const [mode, setMode] = useState<Mode>(resume?.mode ?? 'fast');
   const [time, setTime] = useState(0);
   const [frame, setFrame] = useState(0);
+  /** When the frame on screen is shown. */
+  const [span, setSpan] = useState(video.first);
+  const [pick, setPick] = useState<number | null>(null);
+  /** The frame that was last drawn on. */
+  const drawnOn = useRef(-1);
   const [working, setWorking] = useState<'preview' | 'result' | null>(null);
   const [progress, setProgress] = useState<{ done: number; left: number | null }>({ done: 0, left: null });
   const [ai, setAi] = useState<AiStatus | null>(null);
@@ -60,27 +65,49 @@ export function VideoScreen({ video, resume, marks, edits, onEdit, canUseAi, aiS
   const share = started ? Math.min(1, Math.max(0, started.reached / video.duration)) : 0;
 
   async function seek(to: number) {
+    to = Math.min(video.duration, Math.max(0, to));
     setTime(wantedTime.current = to);
-    if (await showFrame(video, to, () => wantedTime.current === to && !!video.frame.width).catch(() => false)) setFrame((n) => n + 1);
+    const shows = await showFrame(video, to, () => wantedTime.current === to && !!video.frame.width).catch(() => null);
+    if (shows && wantedTime.current === to) { setSpan(shows); setFrame((n) => n + 1); }
+  }
+
+  const list = marksOf(edits), picked = list.find((m) => m.id === pick) ?? list.at(-1);
+  const isHere = (mark: Timed) => isOn(mark, span.start, span.end);
+  const number = (mark: Timed) => list.indexOf(mark) + 1;
+
+  function draw(edit: Edit) {
+    // Letters painted one by one belong together. After moving to another frame, it is probably a different mark.
+    const onto = picked && isHere(picked) && drawnOn.current === span.start && boundsOf(drawingOf(edits, [picked])), shape = boundsOf([edit]);
+    drawnOn.current = span.start;
+    if (edit.kind === 'stroke' && !edit.erase && onto && near(onto, shape!, edit.radius * 2)) return onEdit({ ...edit, joins: picked!.id });
+    if (edit.kind === 'box' || edit.kind === 'stroke' && !edit.erase) setPick(null); // The newest one.
+    onEdit(edit);
+  }
+  function choose(id: number) {
+    const mark = list.find((m) => m.id === id)!;
+    setPick(id);
+    if (!isHere(mark)) void seek(mark.from);
   }
 
   const work = (kind: 'preview' | 'result') => run(async () => {
-    const mask = renderMask(video.width, video.height, edits);
-    if (!mask.data.includes(255)) throw new NothingMarked();
-    if (!mask.data.includes(0)) throw new NothingToRepairFrom();
+    const masks = fullestMasks(video.width, video.height, edits);
+    if (!masks.some((mask) => mask.data.includes(255))) throw new NothingMarked();
+    if (!masks.every((mask) => mask.data.includes(0))) throw new NothingToRepairFrom();
     const control = stop.current = new AbortController(), began = performance.now(), awake = stayAwake();
     let fellBack: AiUnavailable | null = null, usedAi = false;
     setProgress({ done: 0, left: null });
     setWorking(kind);
     try {
       const whole = kind === 'result', make = async () => {
-        const from = whole ? 0 : Math.max(0, Math.min(time, video.duration - PREVIEW));
+        // A preview without any mark in it would show nothing, so then it goes to the first one.
+        const inPreview = (at: number) => Math.max(0, Math.min(at, video.duration - PREVIEW)), here = inPreview(time);
+        const from = whole ? 0 : list.some((m) => isOn(m, here, here + PREVIEW)) ? here : inPreview(Math.min(...list.map((m) => m.from)));
         // Another tab may have replaced it since.
         const again = canContinue && (await findJob())?.id === started!.id, id = again ? started!.id : crypto.randomUUID();
         const parts = !whole ? memoryShelf() : again ? storedShelf(started!.reached) : await startJob({ id, file: video.file, edits, mode, duration: video.duration, layout: 1 });
         if (whole) setOther('');
         try {
-          const blob = await processVideo(video, fixedMask(mask), parts, {
+          const blob = await processVideo(video, timedMask(video.width, video.height, edits), parts, {
             mode, signal: control.signal, ...(whole ? {} : { from, to: from + PREVIEW }),
             onProgress: (done, left) => setProgress({ done, left }),
             onStatus: (status) => { setAi(status); if (status.step === 'paint') usedAi = true; },
@@ -159,14 +186,23 @@ export function VideoScreen({ video, resume, marks, edits, onEdit, canUseAi, aiS
     <>
       <div class="picture filmed" aria-busy={busy}>
         <div class="screen">
-          <Stage picture={video.frame} frame={frame} cleaned={null} edits={edits} tool={marks.tool} brushSize={marks.brushSize} split={0} onSplit={() => {}} onEdit={onEdit} />
+          <Stage picture={video.frame} frame={frame} cleaned={null} edits={editsAt(edits, span.start, span.end)} picked={list.length > 1 && picked && isHere(picked) ? boundsOf(drawingOf(edits, [picked])) : null} tool={marks.tool} brushSize={marks.brushSize} split={0} onSplit={() => {}} onEdit={draw} />
           {children}
         </div>
-        <label class="times">
+        <div class="times">
+          <button type="button" class="square" aria-label="Previous frame" disabled={busy || span.start <= video.first.start} onClick={() => void seek(span.start - 0.001)}><Icon name="back" /></button>
           <input type="range" aria-label="Frame to mark" min="0" max={Math.max(0.01, video.duration)} step="0.01" value={time} disabled={busy}
             aria-valuetext={`${clock(time)} of ${clock(video.duration)}`} onInput={(e) => void seek(e.currentTarget.valueAsNumber)} />
-          <span class="hint">{clock(time)} / {clock(video.duration)}</span>
-        </label>
+          <button type="button" class="square" aria-label="Next frame" disabled={busy || span.end >= video.duration - 0.001} onClick={() => void seek(span.end + 0.001)}><Icon name="next" /></button>
+          <span class="hint">{exact(time)} / {clock(video.duration)}</span>
+        </div>
+        <div class="when">
+          <select aria-label="Mark to set the time of" disabled={busy || !picked} value={picked?.id} onChange={(e) => choose(Number(e.currentTarget.value))}>
+            {picked ? list.map((m) => <option key={m.id} value={m.id}>{number(m)} · {during(m)}</option>) : <option>No marks yet</option>}
+          </select>
+          <button type="button" disabled={busy || !picked} onClick={() => onEdit(retime(picked!, 'from', span, video))}>Starts here</button>
+          <button type="button" disabled={busy || !picked} onClick={() => onEdit(retime(picked!, 'to', span, video))}>Ends here</button>
+        </div>
       </div>
       <section class="panel" aria-label="Marking tools">
         <MarkControls {...marks} marked={edits.length > 0} busy={busy} removing={!!working} hint={hint}
@@ -174,7 +210,7 @@ export function VideoScreen({ video, resume, marks, edits, onEdit, canUseAi, aiS
           onRemove={() => work('result')} removeLabel={canContinue ? `Continue from ${Math.floor(share * 100)}%` : 'Remove from video'}
           extra={<button key="preview" type="button" disabled={!edits.length || busy} onClick={() => work('preview')}><Icon name="play" />Preview</button>} />
       </section>
-      <p class="sr-only" role="status">{working ? 'Working on the video.' : ''}</p>
+      <p class="sr-only" role="status">{working ? 'Working on the video.' : picked ? `Mark ${number(picked)}: ${during(picked)}` : ''}</p>
     </>
   );
 }
