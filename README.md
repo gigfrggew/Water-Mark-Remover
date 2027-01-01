@@ -6,7 +6,7 @@ Only edit content you own or have permission to edit.
 
 **Status:** Phases 1 (editor), 2 (AI repair) and 3 (offline and installable) of 7 are done. Video is next.
 
-**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, and [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, in simple words.
+**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, and [the smarter repair guide](docs/SMARTER-REPAIR-GUIDE.md) explains how the real picture comes back, in simple words.
 
 ## What works now
 
@@ -79,7 +79,7 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 
 `main` holds the approved Phases 1 to 3. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**Waiting to be tested by hand:** `smarter-repair` (lifts see-through watermarks, pictures only) and `phase-4-video`.
+**Waiting to be tested by hand:** `phase-4-video`.
 
 **Left for later**
 
