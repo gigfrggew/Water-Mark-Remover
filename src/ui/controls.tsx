@@ -134,13 +134,19 @@ export function ResultControls(p: ResultProps) {
   );
 }
 
-export function ReplaceDialog({ onKeep, onReplace }: { onKeep: () => void; onReplace: () => void }) {
+/** Opens a dialog for as long as it is on the page. */
+export function useModal() {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const box = dialog.current!;
     box.showModal();
     return () => box.close(); // Closing puts the focus back where it was.
   }, []);
+  return dialog;
+}
+
+export function ReplaceDialog({ onKeep, onReplace }: { onKeep: () => void; onReplace: () => void }) {
+  const dialog = useModal();
   return (
     <dialog ref={dialog} aria-labelledby="replace-title" onCancel={(e) => { e.preventDefault(); onKeep(); }}>
       <h2 id="replace-title">Replace this picture?</h2>

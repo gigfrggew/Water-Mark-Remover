@@ -4,9 +4,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { png } from '../fixtures/files';
 import { button, markLogo, removeButton, saveAndRead, stage } from './helpers';
 
+// These swap the AI's files in transit, which only works without the service worker. offline.spec.ts covers that.
+test.use({ serviceWorkers: 'block' });
+
 // A stand-in for the AI's files: tiny, instant, and it paints everything green. The app's own code is the real thing.
 const busyPicture = { name: 'busy.png', mimeType: 'image/png', buffer: png(320, 200, (x, y) => [(x * 37 + y * 91) % 200, (x * y) % 200, (x * 13) % 200, 255]) };
-const part = (name: string, body: Buffer) => ({ file: `${name}.bin`, size: body.length, sha256: createHash('sha256').update(body).digest('hex') });
+const part = (file: string, body: Buffer) => ({ file, size: body.length, sha256: createHash('sha256').update(body).digest('hex') });
 
 interface Behaviour { graphics?: 'broken' | 'wrong'; processor?: 'broken'; slow?: boolean }
 const library = ({ graphics, processor, slow }: Behaviour) => `
@@ -23,11 +26,11 @@ const library = ({ graphics, processor, slow }: Behaviour) => `
   } };`;
 
 async function standIn(page: Page, behaviour: Behaviour = {}) {
-  const engine = gzipSync('pretend engine'), model = Buffer.from('pretend model'), asked: string[] = [], state = { online: true, missing: '' };
+  const engine = gzipSync('pretend engine'), model = Buffer.from('pretend model'), code = Buffer.from(library(behaviour)), asked: string[] = [], state = { online: true, missing: '' };
   const files: Record<string, { body: Buffer | string; type: string }> = {
-    'files.json': { type: 'application/json', body: JSON.stringify({ version: 't', library: 'ort.mjs', engine: { gzip: true, parts: [part('engine', engine)] }, model: { gzip: false, parts: [part('model', model)] } }) },
+    'files.json': { type: 'application/json', body: JSON.stringify({ version: 't', library: part('ort.mjs', code), engine: { gzip: true, parts: [part('engine.bin', engine)] }, model: { gzip: false, parts: [part('model.bin', model)] } }) },
     'engine.bin': { type: 'application/octet-stream', body: engine }, 'model.bin': { type: 'application/octet-stream', body: model },
-    'ort.mjs': { type: 'text/javascript', body: library(behaviour) },
+    'ort.mjs': { type: 'text/javascript', body: code },
   };
   await page.context().route('**/ai/*', (route) => {
     const name = route.request().url().split('/').at(-1)!;

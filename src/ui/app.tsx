@@ -9,6 +9,7 @@ import { NothingMarked, removeMarked } from '../image/remove';
 import { canShare, download, encode, outputName, outputTypes, share } from '../image/save';
 import { BRUSH, FileButton, MarkControls, ReplaceDialog, ResultControls } from './controls';
 import { Icon } from './icons';
+import { OfflinePanel, useOffline } from './offline';
 import { Stage, type Tool } from './stage';
 import { seconds } from './words';
 
@@ -55,13 +56,15 @@ export function App() {
   const [dropping, setDropping] = useState(false);
   const encoded = useRef<{ from: HTMLCanvasElement; type: OutputType; blob: Blob } | null>(null);
   const working = useRef(false);
-  const [canUseAi, setCanUseAi] = useState(false);
-  const [aiStored, setAiStored] = useState(true);
+  /** Both are null until the device has answered. */
+  const [canUseAi, setCanUseAi] = useState<boolean | null>(null);
+  const [aiStored, setAiStored] = useState<boolean | null>(null);
   const [mode, setMode] = useState<Mode>('best');
   const [ai, setAi] = useState<AiStatus | null>(null);
   const [progress, setProgress] = useState(0);
   const [note, setNote] = useState('');
   const canceller = useRef<AbortController | null>(null);
+  const offline = useOffline(canUseAi, aiStored, () => setAiStored(true));
 
   const dirty = unsaved || history.done.length > 0 && history.done !== savedMarks;
 
@@ -103,6 +106,7 @@ export function App() {
     const stop = canceller.current = new AbortController(), began = performance.now();
     let usedAi = false, fellBack: AiUnavailable | null = null;
     setProgress(0);
+    offline.cancel(); // The repair downloads what is still missing, and keeps what has arrived.
     try {
       const result = await removeMarked(picture!.canvas, history.done, {
         mode: canUseAi ? mode : 'fast', signal: stop.signal, onProgress: setProgress,
@@ -131,7 +135,7 @@ export function App() {
       : ai.step === 'prepare' ? 'Getting the AI ready. This can take a minute'
       : progress ? `AI is repairing, ${percent(progress)}` : 'AI is repairing'
     : !history.done.length ? 'Mark the watermark first'
-    : canUseAi && mode === 'best' && !aiStored ? `First use downloads the AI once (${AI_MEGABYTES} MB)`
+    : canUseAi && mode === 'best' && aiStored === false ? `First use downloads the AI once (${AI_MEGABYTES} MB)`
     : 'Everything in red will be removed';
 
   function backToMarks() {
@@ -229,6 +233,7 @@ export function App() {
         <p class="hint"><span class="mouse-only">Or drop or paste one here. </span>JPG, PNG or WebP.</p>
         {alert}
       </div>
+      <OfflinePanel offline={offline} />
       <p class="hint notice">{NOTICE}</p>
     </main>
   );

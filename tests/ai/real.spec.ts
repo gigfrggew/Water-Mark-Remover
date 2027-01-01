@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { png } from '../fixtures/files';
-import { button, removeButton, saveAndRead, spot, stage } from '../e2e/helpers';
+import { busyPicture, openSite } from '../e2e/site';
+import { button, markLogo, removeButton, saveAndRead, spot, stage } from '../e2e/helpers';
 
 // The only test that uses the real AI. It is slow, so it runs on its own with `npm run test:ai`.
 test.setTimeout(240_000);
@@ -27,4 +28,20 @@ test('the real AI carries stripes on through a mark', async ({ page }) => {
   const { width, height, logo } = await saveAndRead(page);
   expect([width, height]).toEqual([320, 200]);
   expect(logo[2]).toBeGreaterThan(logo[0] + 60);
+});
+
+test('the real AI works with the connection gone', async ({ page, context }) => {
+  const site = await openSite({ realAi: true });
+  await page.goto(site.url);
+  await button(page, 'Save for offline use (41 MB)').click();
+  await expect(page.getByText('Ready for offline use')).toBeVisible({ timeout: 30_000 });
+  await page.close();
+  await site.stop();
+  const later = await context.newPage();
+  await later.goto(site.url);
+  await later.getByLabel('Choose an image').setInputFiles(busyPicture);
+  await expect(stage(later)).toBeVisible();
+  await markLogo(later);
+  await removeButton(later).click();
+  await expect(later.getByText(/^Repaired with AI in /)).toBeVisible({ timeout: 200_000 });
 });

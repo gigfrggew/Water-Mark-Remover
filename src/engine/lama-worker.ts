@@ -1,6 +1,6 @@
 // Runs the AI away from the page, so the page never freezes.
 import type * as Ort from 'onnxruntime-web';
-import { loadFile, loadManifest, DownloadFailed, sizeOf } from '../models/store';
+import { keepManifest, libraryOf, loadFile, loadManifest, DownloadFailed, sizeOf } from '../models/store';
 import { TILE } from './best-fill';
 import type { AiStatus } from './repair';
 
@@ -11,13 +11,15 @@ const page = self as unknown as { postMessage(m: FromWorker, transfer?: Transfer
 let ort: typeof Ort, model: Uint8Array, session: Ort.InferenceSession, on: 'gpu' | 'cpu';
 
 async function start(base: string, gpu: boolean) {
-  const files = await loadManifest(base), total = sizeOf(files.engine, files.model);
+  const files = await loadManifest(base), library = libraryOf(files), total = sizeOf(library, files.engine, files.model);
   let got = 0;
   const count = (bytes: number) => { got += bytes; page.postMessage({ status: { step: 'download', done: got / total } }); };
+  await loadFile(base, library, count); // Kept, so the import below works offline too.
   const engine = await loadFile(base, files.engine, count);
   model = await loadFile(base, files.model, count);
+  await keepManifest(base, files);
   page.postMessage({ status: { step: 'prepare' } });
-  ort = await import(/* @vite-ignore */ base + files.library).catch((cause) => { throw new DownloadFailed('The AI library could not be downloaded.', { cause }); });
+  ort = await import(/* @vite-ignore */ base + files.library.file).catch((cause) => { throw new DownloadFailed('The AI library could not be downloaded.', { cause }); });
   ort.env.wasm.wasmBinary = engine;
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';

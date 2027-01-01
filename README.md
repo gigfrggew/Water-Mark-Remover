@@ -4,9 +4,9 @@ A lightweight web app that removes watermarks, logos, date stamps and text from 
 
 Only edit content you own or have permission to edit.
 
-**Status:** Phases 1 (editor) and 2 (AI repair) of 7 are done. Offline use, installing and video are later phases.
+**Status:** Phases 1 (editor), 2 (AI repair) and 3 (offline and installable) of 7 are done. Video is next.
 
-**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, in simple words.
+**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, and [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, in simple words.
 
 ## What works now
 
@@ -17,6 +17,7 @@ Only edit content you own or have permission to edit.
 - Layouts for phones, tablets and computers, in portrait and landscape
 - Repair with **AI**, which paints what was behind the mark, or **Fast**, which copies matching texture from the picture
 - See progress and the time taken, and cancel at any moment
+- Install it like a normal app, and use it without internet once it says **Ready for offline use**
 
 The AI downloads once (41 MB), the first time a mark needs it, then stays on the device. Plain backgrounds never need it. It runs on the graphics chip, or on the processor where that isn't possible. If it can't run or download, Fast mode steps in and the app says why.
 
@@ -37,7 +38,7 @@ npm run dev
 
 The first run also downloads the AI model (37 MB) and prepares it, which takes a minute or two.
 
-Open the address it prints. For the finished build, use `npm run build` and then `npm run preview`.
+Open the address it prints. For the finished build, use `npm run build` and then `npm run preview`. Offline use and installing only work there, not in `npm run dev`.
 
 ## Test it
 
@@ -45,7 +46,7 @@ Open the address it prints. For the finished build, use `npm run build` and then
 |---|---|
 | `npm test` | Unit tests |
 | `npm run test:e2e` | Browser tests, using your installed Chrome and a stand-in for the AI |
-| `npm run test:ai` | One repair with the real AI. Run `npm run build` first |
+| `npm run test:ai` | Repairs with the real AI, online and offline. Run `npm run build` first |
 | `bash scripts/test-all.sh` | Build, unit tests and browser tests (use Git Bash on Windows) |
 
 Stop any running `npm run preview` before the browser tests: Vite allows one preview per project. Some unit tests measure speed, so a busy computer can make them fail.
@@ -57,6 +58,7 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 | `src/engine` | The repair itself. Everything goes through `repair()` in `repair.ts` |
 | `src/models` | Downloading the AI, checking it and keeping it on the device |
 | `src/device` | What this device can do |
+| `src/offline`, `src/sw.ts` | Keeping the app on the device, updates and installing |
 | `src/masks` | Marks, undo history, and splitting marks into areas |
 | `src/image` | Opening, cleaning and saving pictures |
 | `src/ui` | The screens, drawing and gestures |
@@ -66,13 +68,16 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 
 ## Carry on from here
 
-`main` holds the approved Phases 1 and 2. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
+`main` holds the approved Phases 1 to 3. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**Next is Phase 3, offline and installable.** The AI is already kept on the device; the page itself is not yet.
+**Next is Phase 4, video.**
 
 **Left for later**
 
 - The live site must send the two `Cross-Origin` headers in `vite.config.ts`, or the AI is slower without a graphics chip.
 - Saved pictures lose hidden details such as date and location, and wide-colour photos are saved as standard colour.
 - On iPhone, Save image downloads the file and Share is the second button. The plan wanted the share sheet first.
-- Not yet run in Safari or Firefox.
+- Phase 3 was tested by hand on a computer. Installing and airplane mode on a phone are still to be tested, and need a secure (HTTPS) address.
+- Not yet run in Safari or Firefox. The Safari install steps are written from the plan, not tried on a real device.
+- A browser may still clear saved files when a device runs very low on space. The app then downloads them again.
+- The host must not cache `sw.js` for long, or updates arrive late.
