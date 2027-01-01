@@ -1,4 +1,4 @@
-import { maskBounds, type Mask, type Rect } from './mask';
+import { cropMask, maskBounds, type Mask, type Rect } from './mask';
 
 /** Marks closer than about this are repaired together. */
 const CELL = 24;
@@ -53,16 +53,6 @@ export function maskFor(mask: Mask, area: Rect, mark: Rect): Mask {
     for (let x = 0; x < area.width; x++, i++)
       if (part.data[i] && (x < left || y < top || x >= left + mark.width || y >= top + mark.height)) part.data[i] = 1;
   return part;
-}
-
-/** Copies part of a mask. */
-function cropMask(mask: Mask, { x, y, width, height }: Rect): Mask {
-  const data = new Uint8Array(width * height);
-  for (let row = 0; row < height; row++) {
-    const from = (y + row) * mask.width + x;
-    data.set(mask.data.subarray(from, from + width), row * width);
-  }
-  return { width, height, data };
 }
 
 function tighten(mask: Mask, area: Rect): Rect | null {

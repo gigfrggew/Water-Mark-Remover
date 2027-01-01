@@ -98,3 +98,38 @@ test('a device that silently gives a blank canvas is noticed', async ({ page }) 
   expect((await open(page, png(200, 10, () => [9, 9, 9, 255]))).reason).toBeNull();
   expect((await open(page, png(400, 10, () => [9, 9, 9, 255]))).reason).toBe('too-large-here');
 });
+
+test('a see-through watermark is lifted off, and only its thin edges are painted new', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    const { removeMarked } = (await import('/src/image/remove.ts' as string)) as RemoveModule;
+    const canvas = document.createElement('canvas'); canvas.width = 500; canvas.height = 340;
+    const g = canvas.getContext('2d')!;
+    const picture = g.createImageData(500, 340);
+    for (let y = 0; y < 340; y++) for (let x = 0; x < 500; x++) {
+      const v = 110 + 40 * Math.sin(x / 31 + y / 47) + 25 * Math.sin(y / 13 - x / 57) + (y > 190 ? -30 : 0);
+      picture.data.set([v + 20, v, v + 10, 255], (y * 500 + x) * 4);
+    }
+    g.putImageData(picture, 0, 0);
+    g.strokeStyle = g.fillStyle = 'rgba(255, 255, 255, 0.4)'; g.lineWidth = 22;
+    g.beginPath(); g.arc(250, 170, 90, 0, 7); g.stroke();
+    g.font = 'bold 70px sans-serif'; g.textAlign = 'center'; g.fillText('DEMO', 250, 195);
+    let painted = 0;
+    // Stands in for the AI, and paints everything it is asked to in one wrong colour.
+    const painter = async (image: Float32Array, hole: Float32Array) => {
+      const n = hole.length, out = new Float32Array(3 * n);
+      for (let i = 0; i < n; i++) { if (hole[i]) painted++; for (let c = 0; c < 3; c++) out[c * n + i] = hole[i] ? 0 : image[c * n + i] * 255; }
+      return out;
+    };
+    const cleaned = await removeMarked(canvas, [{ kind: 'box', from: { x: 110, y: 50 }, to: { x: 390, y: 290 } }], { mode: 'best', painter });
+    const after = cleaned.getContext('2d')!.getImageData(0, 0, 500, 340).data;
+    let same = 0, all = 0;
+    for (let y = 50; y < 290; y++) for (let x = 110; x < 390; x++) {
+      const i = (y * 500 + x) * 4;
+      all++;
+      if ([0, 1, 2].every((c) => Math.abs(after[i + c] - picture.data[i + c]) <= 8)) same++;
+    }
+    return { same: same / all, painted };
+  });
+  expect(got.painted).toBeGreaterThan(0);
+  expect(got.same).toBeGreaterThan(0.75);
+});

@@ -6,7 +6,7 @@ Only edit content you own or have permission to edit.
 
 **Status:** Phases 1 (editor), 2 (AI repair) and 3 (offline and installable) of 7 are done. Video is next.
 
-**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, and [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, in simple words.
+**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, and [the smarter repair guide](docs/SMARTER-REPAIR-GUIDE.md) explains how the real picture comes back, in simple words.
 
 ## What works now
 
@@ -16,12 +16,21 @@ Only edit content you own or have permission to edit.
 - Compare before and after, then save as PNG, JPG or WebP
 - Layouts for phones, tablets and computers, in portrait and landscape
 - Repair with **AI**, which paints what was behind the mark, or **Fast**, which copies matching texture from the picture
+- **See-through watermarks are lifted off**, so the real picture under them comes back. Only the thin edges are painted new
 - See progress and the time taken, and cancel at any moment
 - Install it like a normal app, and use it without internet once it says **Ready for offline use**
 
 The AI downloads once (41 MB), the first time a mark needs it, then stays on the device. Plain backgrounds never need it. It runs on the graphics chip, or on the processor where that isn't possible. If it can't run or download, Fast mode steps in and the app says why.
 
 **Tip:** for big text, brush over just the letters instead of drawing one box around them. The AI then sees the picture between the letters and repairs it much better. Cover each letter fully: any bit left out stays and can spread.
+
+**How lifting works:** a see-through watermark follows one rule everywhere: `seen = picture x keep + add`. The app learns that rule from the watermark's edges, finds the strokes inside your mark, and turns the rule around. On busy pictures, where most edges are not the watermark's, it tries white and black at every strength instead. If it isn't sure, it changes nothing and repairs the whole mark as before.
+
+**Box or brush:** a box works best on small marks, and on white marks over fairly calm pictures. For a large, tiled or coloured watermark on a busy picture, brush over just the letters. A box would repaint everything inside it. If a letter stays behind, brush over it and remove again.
+
+The code for lifting is in `src/engine/see-through.ts`.
+
+**Limits of lifting:** solid logos have no picture left under them, so they are painted as before. So are spots the watermark pushed to pure white or black. A faint trace can stay where letters and logo overlap. Watermarks with several colours may not be recognised. Large marks take a few seconds longer.
 
 **Known limits:** one box over a very large area comes out blurry. AI needs a secure address (HTTPS or localhost), so a phone opened through a plain Wi-Fi address gets Fast mode only.
 
@@ -70,7 +79,7 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 
 `main` holds the approved Phases 1 to 3. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**Next is Phase 4, video.**
+**Waiting to be tested by hand:** `phase-4-video`.
 
 **Left for later**
 
