@@ -18,9 +18,9 @@ const MOST_EDGES = 3000, FEWEST_EDGES = 60;
 /** With less of the picture left than this, getting it back would mostly amplify noise, so the mark counts as solid. */
 const LEAST_KEPT = 0.3;
 /** Share of the outline that must follow the rule before it is trusted. */
-const TRUST = 0.72, TRUST_AGAIN = 0.6;
+const TRUST = 0.72;
 /** How much each bit of outline must explain on average. Chance finds on rocks and clouds stay around 1.1, and watermarks 1.3 or more. */
-const CERTAIN = 1.25, CERTAIN_AGAIN = 0.7;
+const CERTAIN = 1.25;
 /** A weaker mark than this can't be told from the picture. */
 const MOST_KEPT = 0.9;
 /** Pixels on each side of an outline that are a blend of both, and are painted new. JPG smears colours further than brightness. */
@@ -47,58 +47,139 @@ export async function takeOff(image: Pixels, mask: Mask, part: Rect, pace: Pace)
   if (!area) return null;
   const touched = new Uint8Array(area.marked.length), rim = new Uint8Array(area.marked.length);
   const seen = area.colour.slice(), kept = new Float32Array(rim.length).fill(1), added = new Float32Array(seen.length);
-  let ink: Ink | null = null;
-  // Letters and logo may overlap, and there the picture is covered twice. Every layer that is lifted uncovers the next one,
-  // which has to be connected to what was found before.
-  for (let layer = 0; layer < MOST_LAYERS; layer++) {
-    await pace.rest();
-    const found = await findLayer(area, ink && { ink, touched }, pace);
-    if (!found) break;
-    ink = found.ink;
-    const wide = coloured(ink) ? COLOURED_RIM : RIM, edge = rimOf(area, found.under, wide);
-    lift(area, ink, found.under);
+  await pace.rest();
+  const found = await findLayer(area, pace);
+  if (!found) return null;
+  const { ink } = found, wide = coloured(ink) ? COLOURED_RIM : RIM;
+  const take = (rule: Ink, under: Uint8Array) => {
+    const edge = rimOf(area, under, wide);
+    lift(area, rule, under);
     for (let i = 0; i < edge.length; i++) {
       if (edge[i]) rim[i] = 1;
-      if (!found.under[i]) continue;
+      if (!under[i]) continue;
       touched[i] = 1;
-      for (let c = 0; c < 3; c++) added[i * 3 + c] += kept[i] * ink.add[c];
-      kept[i] *= ink.keep;
+      for (let c = 0; c < 3; c++) added[i * 3 + c] += kept[i] * rule.add[c];
+      kept[i] *= rule.keep;
     }
     bridge(area, edge, wide);
+  };
+  take(ink, found.under);
+  const thick = thickness(area, found.under);
+  // Letters and logo may overlap, and there the picture is covered twice. Every piece that is lifted uncovers the next one.
+  for (let layer = 1; layer <= MOST_LAYERS; layer++) {
+    const pieces = await findPieces(area, ink, touched, thick, pace), sure = pieces.filter((piece) => piece.share >= SURE);
+    for (const { rule, pixels } of separate(sure.sort((a, b) => b.share - a.share))) take(rule, stencil(rim.length, pixels));
+    if (sure.length && layer < MOST_LAYERS) continue;
+    // What may or may not belong to the watermark is neither left in sight nor guessed at, but painted new.
+    for (const { pixels, share } of pieces) {
+      if (share >= SURE) continue;
+      const under = stencil(rim.length, pixels), edge = rimOf(area, under, wide);
+      for (let i = 0; i < edge.length; i++) if (under[i] || edge[i]) rim[i] = touched[i] = 1;
+    }
+    break;
   }
-  if (!ink) return null;
-  for (let i = 0; i < rim.length; i++) if (touched[i] && isLost(seen, kept[i], added, i * 3)) rim[i] = 1;
-  matchColours(area, touched, rim, coloured(ink) ? COLOURED_RIM : RIM);
-  evenOut(area, ink, touched, rim, coloured(ink) ? COLOURED_RIM : RIM);
+  for (let i = 0; i < rim.length; i++) if (touched[i] && isLost(seen, area.colour, kept[i], added, i * 3)) rim[i] = 1;
+  matchColours(area, touched, rim, wide);
+  evenOut(area, ink, touched, rim, wide);
   return write(image, mask, part, where, area, rim, touched);
 }
 
 const coloured = ({ add }: Ink) => Math.max(...add) - Math.min(...add) > 25;
 
-/** The rule that was found, and where. */
-interface Known { ink: Ink; touched: Uint8Array }
+/** A connected part that may be one more bit of the watermark. `share` is how much of its outline follows the rule. */
+interface Piece { rule: Ink; pixels: Int32Array; share: number }
+/** From this share on a piece is certainly part of the watermark. Chance finds on rocks and water stay below. */
+const SURE = 0.79;
+/** From this share on it is likely enough to be painted new, whatever its shape. */
+const LIKELY = 0.65;
 
-/** The clearest watermark in the marked part, or null. `known` is one that was found before, and then only that one is looked for. */
-async function findLayer(area: Area, known: Known | null, pace: Pace): Promise<{ ink: Ink; under: Uint8Array } | null> {
+/** Looks for pieces connected to what was found before. */
+async function findPieces(area: Area, ink: Ink, touched: Uint8Array, thick: number, pace: Pace): Promise<Piece[]> {
+  const mean = [0, 0, 0], pieces: Piece[] = [];
+  // Touching is enough to be connected, also across the blurred edge in between.
+  const near = rimOf(area, touched, 4);
+  for (let i = 0; i < near.length; i++) if (touched[i]) near[i] = 1;
+  let all = 0;
+  for (let i = 0; i < touched.length; i++) if (touched[i]) { all++; for (let c = 0; c < 3; c++) mean[c] += area.colour[i * 3 + c]; }
+  // Letters and logo are often not equally strong. On a bright sky that hardly shows, but on dark rocks it does. So rules
+  // that look the same on the average colour, but are weaker or stronger, get a chance too.
+  for (const keep of [0, -0.15, 0.1, 0.2].map((more) => ink.keep + more)) {
+    if (keep < LEAST_KEPT || keep > MOST_KEPT) continue;
+    const rule: Ink = { keep, add: ink.add.map((v, c) => v + (ink.keep - keep) * mean[c] / all) as Ink['add'] };
+    await pace.rest();
+    const { under } = await findStrokes(area, rule, pace, 6, near);
+    for (const pixels of connected(area, under)) {
+      if (pixels.length < all * 0.0005) continue;
+      const only = stencil(under.length, pixels), edges = outlineOf(area, only), outline = edges.length / 6;
+      if (!outline) continue;
+      let good = 0;
+      for (let e = 0; e < edges.length; e += 6) if (miss(rule, edges, e, e + 3) < CLOSE * 1.5) good++;
+      // Speckles on rocks are thinner than the other strokes, and patches of water or sky are wider.
+      // Tips of strokes are small too, but follow the rule better.
+      const width = pixels.length / outline / thick;
+      const tip = pixels.length < all * 0.01 && good >= outline * 0.5;
+      if (good >= outline * LIKELY || tip || (width > 0.55 && width < 1.08)) pieces.push({ rule, pixels, share: good / outline });
+    }
+  }
+  return pieces;
+}
+
+/** Pixels for each bit of outline. */
+function thickness(area: Area, under: Uint8Array): number {
+  return under.reduce((n, v) => n + v, 0) / (outlineOf(area, under).length / 6);
+}
+
+const stencil = (size: number, pixels: Int32Array) => { const out = new Uint8Array(size); for (const i of pixels) out[i] = 1; return out; };
+
+/** Leaves out pieces that mostly cover the same pixels as an earlier one. */
+function separate(pieces: Piece[]): Piece[] {
+  const taken = new Set<number>();
+  return pieces.filter(({ pixels }) => {
+    let twice = 0;
+    for (const i of pixels) if (taken.has(i)) twice++;
+    if (twice > pixels.length * 0.1) return false;
+    for (const i of pixels) taken.add(i);
+    return true;
+  });
+}
+
+/** The connected parts of a shape. */
+function connected({ width }: Area, under: Uint8Array): Int32Array[] {
+  const todo = under.slice(), queue = new Int32Array(todo.length), parts: Int32Array[] = [];
+  for (let start = 0; start < todo.length; start++) {
+    if (!todo[start]) continue;
+    let tail = 1;
+    queue[0] = start; todo[start] = 0;
+    for (let head = 0; head < tail; head++) {
+      const i = queue[head], x = i % width;
+      for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) if (j >= 0 && j < todo.length && todo[j]) { todo[j] = 0; queue[tail++] = j; }
+    }
+    parts.push(queue.slice(0, tail));
+  }
+  return parts;
+}
+
+/** The clearest watermark in the marked part, or null. */
+async function findLayer(area: Area, pace: Pace): Promise<{ ink: Ink; under: Uint8Array } | null> {
   // Rocks and leaves have edges too, and together they can outvote a watermark. So each likely rule is tried on the
   // whole shape, and the one that explains most of the picture wins.
   let best: Strokes | null = null, ink: Ink | null = null;
   const small = area.marked.length > PLENTY ? half(area) : area;
-  for (const guess of known ? [known.ink] : [...guessInks(findEdges(area)), ...guessInks(findEdges(half(area))).slice(0, 4)]) {
-    const found = await findStrokes(small, guess, pace, 2, known?.touched);
+  for (const guess of [...guessInks(findEdges(area)), ...guessInks(findEdges(half(area))).slice(0, 4)]) {
+    const found = await findStrokes(small, guess, pace, 2);
     if (found.saved > (best?.saved ?? 0) * 1.03) { best = found; ink = guess; }
   }
   if (!best || !ink) return null;
-  if (small !== area) best = await findStrokes(area, ink, pace, 3, known?.touched);
+  if (small !== area) best = await findStrokes(area, ink, pace, 3);
   // The first rule came from two edges. Now that the outline is known, all of it can be used, as long as that helps.
   for (let round = 0; round < 4; round++) {
-    const better: Ink = refine(outlineOf(area, best.under), ink), found: Strokes = await findStrokes(area, better, pace, 4, known?.touched);
+    const better: Ink = refine(outlineOf(area, best.under), ink), found: Strokes = await findStrokes(area, better, pace, 4);
     if (found.saved < best.saved) break;
     best = found; ink = better;
   }
-  const last = await findStrokes(area, ink, pace, 12, known?.touched);
+  const last = await findStrokes(area, ink, pace, 12);
   if (last.saved > best.saved) best = last;
-  return trusted(area, ink, best, !!known) ? { ink, under: best.under } : null;
+  return trusted(area, ink, best) ? { ink, under: best.under } : null;
 }
 
 function readArea(image: Pixels, mask: Mask, { x: left, y: top, width, height }: Rect): Area | null {
@@ -259,7 +340,7 @@ const NOISE = 7, LOUDEST = 3, OUTLINE = 0.35, NEVER = 1e4;
 /** What each bit of outline must explain on average before a shape is believed. */
 const CLEAR = 0.85;
 /** The same for shapes connected to a watermark that was already found, which are far more likely to be part of it. */
-const CONNECTED = 0.3;
+const CONNECTED = 0;
 
 /**
  * Decides for each pixel whether it is under the watermark. Every pair of neighbours has an opinion: "we are the same",
@@ -371,12 +452,12 @@ function dropChance({ width, marked }: Area, under: Uint8Array, links: Link[], k
 }
 
 /** Whether the outline that was found really looks like a watermark's. */
-function trusted(area: Area, ink: Ink, { under, saved }: Strokes, known: boolean): boolean {
+function trusted(area: Area, ink: Ink, { under, saved }: Strokes): boolean {
   const edges = outlineOf(area, under), outline = edges.length / 6;
   let good = 0, strokes = 0, all = 0;
   for (let e = 0; e < edges.length; e += 6) if (miss(ink, edges, e, e + 3) < CLOSE * 1.5) good++;
   for (let i = 0; i < under.length; i++) { strokes += under[i]; all += area.marked[i]; }
-  return ink.keep >= LEAST_KEPT && outline >= FEWEST_EDGES && good >= outline * (known ? TRUST_AGAIN : TRUST) && saved >= outline * (known ? CERTAIN_AGAIN : CERTAIN) && strokes > all * (known ? 0.002 : 0.02);
+  return ink.keep >= LEAST_KEPT && outline >= FEWEST_EDGES && good >= outline * TRUST && saved >= outline * CERTAIN && strokes > all * 0.02;
 }
 
 /** How far the difference along an outline is spread into the stroke, in pixels, and the largest one that is not a real edge in the picture. */
@@ -471,10 +552,10 @@ function lift({ colour }: Area, { keep, add }: Ink, under: Uint8Array) {
   for (let i = 0; i < under.length; i++) if (under[i]) for (let c = 0; c < 3; c++) colour[i * 3 + c] = (colour[i * 3 + c] - add[c]) / keep;
 }
 
-/** Whether too little of the picture is left at a pixel, or a colour was pushed past white or black, where it was cut off. */
-function isLost(seen: Float32Array, kept: number, added: Float32Array, at: number): boolean {
+/** Whether too little of the picture is left at a pixel, a colour was pushed past white or black, where it was cut off, or the answer can't be a colour. */
+function isLost(seen: Float32Array, now: Float32Array, kept: number, added: Float32Array, at: number): boolean {
   if (kept < LEAST_KEPT) return true;
-  for (let i = at; i < at + 3; i++) if ((seen[i] > 251 && kept * 255 + added[i] > 260) || (seen[i] < 4 && added[i] < -5)) return true;
+  for (let i = at; i < at + 3; i++) if (now[i] < -8 || now[i] > 270 || (seen[i] > 251 && kept * 255 + added[i] > 260) || (seen[i] < 4 && added[i] < -5)) return true;
   return false;
 }
 

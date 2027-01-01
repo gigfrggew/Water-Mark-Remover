@@ -50,6 +50,27 @@ describe('see-through watermarks', () => {
     expect(left).not.toBeNull();
     expect(compare(image, truth, left!.data).most).toBeLessThan(15);
   });
+  test('a logo weaker than its letters leaves nothing behind on dark rocks', async () => {
+    // On the bright sky both look equally strong, so the difference only shows on the rocks.
+    let seed = 9;
+    const grain = () => ((seed = (seed * 48271) % 2147483647) % 17) - 8;
+    const truth = paint(W, H, (x, y) => {
+      const v = x + y > 370 ? 45 + 12 * Math.sin(x / 9) * Math.sin(y / 7) + grain() : 190 + 20 * Math.sin(x / 31 + y / 47);
+      return [v, v * 0.92, v, 255];
+    });
+    const letters: Shape = (x, y) => +(x > 45 && x < 315 && y > 35 && y < 225 && x % 30 < 16 && y % 40 < 28 && Math.hypot(x - 180, y - 130) > 88);
+    const marked = stamp(stamp(truth, letters, { keep: 0.55, add: [115, 115, 115] }), RING, { keep: 0.72, add: [82, 82, 82] });
+    const { image, left } = await run(marked);
+    expect(left).not.toBeNull();
+    let visible = 0, all = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!ring(x, y)) continue;
+      const i = y * W + x;
+      all++;
+      if (!left!.data[i] && Math.abs(image.data[i * 4] - truth.data[i * 4]) > 25) visible++;
+    }
+    expect(visible / all).toBeLessThan(0.01);
+  });
   test('nothing outside the mark changes', async () => {
     const before = stamp(scene(), RING, inks[0][1]), { image, left } = await run({ ...before, data: before.data.slice() });
     expect(left).not.toBeNull();
