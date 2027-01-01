@@ -13,6 +13,19 @@ const MODEL = {
 const PART = 8 * 1024 * 1024; // Well under the 25 MiB limit of the host, and small enough to retry cheaply.
 const OUT = 'public/ai', ORT = 'node_modules/onnxruntime-web';
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+/** Tries a few times: a host builds the app on a new computer each time, and one lost connection should not stop an update. */
+async function download(url, tries = 4) {
+  try {
+    const answer = await fetch(url);
+    if (!answer.ok) throw new Error(`The model could not be downloaded: ${answer.status}`);
+    return Buffer.from(await answer.arrayBuffer());
+  } catch (error) {
+    if (tries === 1) throw error;
+    console.log(`The download failed (${error.cause?.code ?? error.message}). Trying again...`);
+    await new Promise((done) => setTimeout(done, 3000));
+    return download(url, tries - 1);
+  }
+}
 const matches = (file, hash) => existsSync(file) && sha256(readFileSync(file)) === hash;
 
 const library = JSON.parse(readFileSync(`${ORT}/package.json`, 'utf8')).version;
@@ -24,9 +37,7 @@ const original = 'models/lama_int4_int8_r4.onnx', simple = 'models/lama-simple.o
 if (!matches(simple, MODEL.simplified)) {
   if (!matches(original, MODEL.sha256)) {
     console.log('Downloading the AI model (37 MB, once)...');
-    const answer = await fetch(MODEL.url);
-    if (!answer.ok) throw new Error(`The model could not be downloaded: ${answer.status}`);
-    writeFileSync(original, Buffer.from(await answer.arrayBuffer()));
+    writeFileSync(original, await download(MODEL.url));
     if (!matches(original, MODEL.sha256)) throw new Error('The downloaded model is not the expected file.');
   }
   console.log('Simplifying the AI model (about a minute, once)...');

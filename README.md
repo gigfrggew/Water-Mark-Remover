@@ -67,6 +67,16 @@ Open the address it prints. For the finished build, use `npm run build` and then
 
 Stop any running `npm run preview` before the browser tests: Vite allows one preview per project. Some unit tests measure speed, so a busy computer can make them fail.
 
+## Put it online (Vercel)
+
+`vercel.json` holds all the settings, so nothing has to be typed in.
+
+1. Sign in at [vercel.com](https://vercel.com) with GitHub, on the free Hobby plan.
+2. Choose **Add New**, then **Project**, and import this repository. Leave every setting as it is and press **Deploy**.
+3. From then on, every push to `main` updates the live site. A push to another branch makes a separate preview.
+
+To undo a bad update, open the project's **Deployments** on Vercel and roll back to an earlier one. The Hobby plan is for non-commercial use and includes 100 GB of traffic a month, which is about 2,400 people using the AI for the first time (41 MB each). Above that, Vercel can pause the site.
+
 ## Where things are
 
 | Folder | Contents |
@@ -99,7 +109,8 @@ Stop any running `npm run preview` before the browser tests: Vite allows one pre
 
 **Left for later**
 
-- The live site must send the two `Cross-Origin` headers in `vite.config.ts`, or the AI is slower without a graphics chip.
+- `vercel.json` sends the two `Cross-Origin` headers that let the AI use several processor cores. Another host needs the same ones, or the AI is slower without a graphics chip.
+- The project is built with Node.js 22, which gets no more updates after April 2027. Move to 24 before then.
 - Saved pictures lose hidden details such as date and location, and wide-colour photos are saved as standard colour.
 - On iPhone, Save image downloads the file and Share is the second button. The plan wanted the share sheet first.
 - Phase 3 was tested by hand on a computer. Installing and airplane mode on a phone are still to be tested, and need a secure (HTTPS) address.
