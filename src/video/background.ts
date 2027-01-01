@@ -120,15 +120,21 @@ const PLAIN = 1.5, DETAIL = 15;
 export const DISTANCES = [1, 2, 3, 4, 6, 8, 10, 13, 16, 20, 24, 29, 34, 39, 45];
 
 /** What was found for the hidden pixels, in order: red, green, blue, and how many frames gave them. */
-export interface Found { hidden: number[]; colour: Float32Array; count: Uint8Array; left: number }
+export interface Found { colour: Float32Array; count: Uint8Array; left: number; /** Pixels with the same number came from the same frames. */ source: Int32Array }
+
+/** Where the mark hides the picture. */
+export function hiddenIn({ mask }: View): number[] {
+  const hidden: number[] = [];
+  for (let i = 0; i < mask.length; i++) if (mask[i] === 255) hidden.push(i);
+  return hidden;
+}
 
 /**
- * Looks for the hidden pixels of `view` in other frames. `views(d)` gives the frame `d` places away, or null.
+ * Looks for these `hidden` pixels of `view` in other frames. `views(d)` gives the frame `d` places away, or null.
  */
-export async function search(view: View, views: (distance: number) => View | null, pace: Pace): Promise<Found> {
-  const { width } = view, hidden: number[] = [];
-  for (let i = 0; i < view.mask.length; i++) if (view.mask[i] === 255) hidden.push(i);
-  const samples = new Float32Array(hidden.length * 3 * ENOUGH), fits = new Float32Array(hidden.length * ENOUGH).fill(Infinity), count = new Uint8Array(hidden.length);
+export async function search(view: View, hidden: readonly number[], views: (distance: number) => View | null, pace: Pace): Promise<Found> {
+  const { width } = view;
+  const samples = new Float32Array(hidden.length * 3 * ENOUGH), fits = new Float32Array(hidden.length * ENOUGH).fill(Infinity), frames = new Int32Array(hidden.length * ENOUGH), count = new Uint8Array(hidden.length);
   const chains: Record<number, { move: Move | null; at: number }> = { [-1]: { move: STAY, at: 0 }, [1]: { move: STAY, at: 0 } };
   let open = hidden.length;
   for (const wanted of DISTANCES) {
@@ -149,7 +155,7 @@ export async function search(view: View, views: (distance: number) => View | nul
       const move = moveBetween(view, other, chain.move!, 2);
       if (!move) continue;
       chain.move = move; // Measured directly, which is better than many small steps added up.
-      open = take(view, other, move, hidden, samples, count, fits, distance * AGING);
+      open = take(view, other, move, hidden, samples, count, fits, distance * AGING, frames, side * distance);
     }
     if (!open) break;
   }
@@ -158,7 +164,8 @@ export async function search(view: View, views: (distance: number) => View | nul
     out[k] = count[k];
     for (let c = 0; c < 3; c++) colour[k * 3 + c] = middle(samples, k * 3 * ENOUGH + c, count[k]);
   }
-  return { hidden, colour, count: out, left: out.reduce((n, v) => n + (v ? 0 : 1), 0) };
+  const source = Int32Array.from({ length: hidden.length }, (_, k) => frames[k * ENOUGH] ** 2 + frames[k * ENOUGH + 1] ** 2 + frames[k * ENOUGH + 2] ** 2);
+  return { source, colour, count: out, left: out.reduce((n, v) => n + (v ? 0 : 1), 0) };
 }
 
 /** The middle one of three, or the average of two. One odd frame can't spoil the result. */
@@ -168,7 +175,7 @@ function middle(s: Float32Array, at: number, n: number): number {
 }
 
 /** Whether the other frame shows at least a few of the pixels that are still wanted. */
-function shows(hidden: number[], fits: Float32Array, width: number, { width: W, height: H, blocked }: View, [a, b, c, d, e, f]: Move): boolean {
+function shows(hidden: readonly number[], fits: Float32Array, width: number, { width: W, height: H, blocked }: View, [a, b, c, d, e, f]: Move): boolean {
   let seen = 0;
   for (let k = 0; k < hidden.length; k += 7) {
     if (worst(fits, k) < GOOD) continue;
@@ -179,29 +186,42 @@ function shows(hidden: number[], fits: Float32Array, width: number, { width: W, 
 }
 
 /** Copies the wanted pixels that the other frame shows, where the picture around them fits. Returns how many could still be better. */
-function take(view: View, other: View, move: Move, hidden: number[], samples: Float32Array, count: Uint8Array, fits: Float32Array, late: number): number {
-  const { width } = view, fit = compareAround(view, other, move), [a, b, c, d, e, f] = move, { blocked, width: W, height: H } = other, s = other.image!.data;
+function take(view: View, other: View, move: Move, hidden: readonly number[], samples: Float32Array, count: Uint8Array, fits: Float32Array, late: number, frames: Int32Array, name: number): number {
   let open = 0;
-  for (let k = 0; k < hidden.length; k++) {
-    const poorest = worst(fits, k);
-    if (poorest < GOOD) continue;
-    open++;
-    const x = hidden[k] % width, y = (hidden[k] - x) / width, u = a * x + b * y + c, v = d * x + e * y + f;
-    if (u < 0 || v < 0 || u >= W - 1 || v >= H - 1) continue;
-    const x0 = u | 0, y0 = v | 0, i = y0 * W + x0;
-    if (blocked[i] || blocked[i + 1] || blocked[i + W] || blocked[i + W + 1] || isMark(view, other, i)) continue;
-    fit.at(x, y);
-    const quality = fit.off + late;
-    if (fit.off > FIT || quality > poorest - 0.05) continue;
+  const wanted = (k: number) => { const go = worst(fits, k) >= GOOD; if (go) open++; return go; };
+  copy(view, other, move, hidden, wanted, (k, off, _, r, g, b) => {
+    const quality = off + late;
+    if (quality > worst(fits, k) - 0.05) return;
     let place = 0;
     for (let i = 1; i < ENOUGH; i++) if (fits[k * ENOUGH + i] > fits[k * ENOUGH + place]) place = i;
-    const fx = u - x0, fy = v - y0, p = i * 4, q = p + W * 4, n = (k * ENOUGH + place) * 3;
-    for (let ch = 0; ch < 3; ch++)
-      samples[n + ch] = (s[p + ch] * (1 - fx) + s[p + 4 + ch] * fx) * (1 - fy) + (s[q + ch] * (1 - fx) + s[q + 4 + ch] * fx) * fy + fit.shift[ch];
+    const n = (k * ENOUGH + place) * 3;
+    samples[n] = r; samples[n + 1] = g; samples[n + 2] = b;
     fits[k * ENOUGH + place] = quality;
+    frames[k * ENOUGH + place] = name + 100;
     if (count[k] < ENOUGH) count[k]++;
-  }
+  });
   return open;
+}
+const worst = (fits: Float32Array, k: number) => Math.max(fits[k * ENOUGH], fits[k * ENOUGH + 1], fits[k * ENOUGH + 2]);
+
+/**
+ * Reads hidden pixels of `view` from another picture, wherever that shows them and fits. `give` gets the place in `hidden`,
+ * how badly it fits, the pixel of the other picture nearest to it, and the colour.
+ */
+export function copy(view: View, other: View, move: Move, hidden: readonly number[], wanted: (k: number) => boolean, give: (k: number, off: number, from: number, r: number, g: number, b: number) => void, limit = FIT) {
+  const { width } = view, fit = compareAround(view, other, move), [a, b, c, d, e, f] = move, { blocked, width: W, height: H } = other, s = other.image!.data;
+  for (let k = 0; k < hidden.length; k++) {
+    if (!wanted(k)) continue;
+    const x = hidden[k] % width, y = (hidden[k] - x) / width, u = a * x + b * y + c, v = d * x + e * y + f;
+    if (u < -0.01 || v < -0.01 || u > W - 0.99 || v > H - 0.99) continue;
+    const x0 = Math.min(W - 2, Math.max(0, u | 0)), y0 = Math.min(H - 2, Math.max(0, v | 0)), i = y0 * W + x0;
+    if (blocked[i] || blocked[i + 1] || blocked[i + W] || blocked[i + W + 1] || isMark(view, other, i)) continue;
+    fit.at(x, y);
+    if (fit.off > limit) continue;
+    const fx = u - x0, fy = v - y0, p = i * 4, q = p + W * 4, { shift } = fit;
+    const read = (ch: number) => (s[p + ch] * (1 - fx) + s[p + 4 + ch] * fx) * (1 - fy) + (s[q + ch] * (1 - fx) + s[q + 4 + ch] * fx) * fy + shift[ch];
+    give(k, fit.off, i + (fx > 0.5 ? 1 : 0) + (fy > 0.5 ? W : 0), read(0), read(1), read(2));
+  }
 }
 
 /** Whether the other frame still shows the mark here. A start or end that was set a little off must not bring the mark back. */
@@ -213,7 +233,6 @@ function isMark({ mask, image, width }: View, other: View, i: number): boolean {
   }
   return false;
 }
-const worst = (fits: Float32Array, k: number) => Math.max(fits[k * ENOUGH], fits[k * ENOUGH + 1], fits[k * ENOUGH + 2]);
 
 /**
  * Compares two frames where both can be seen, block by block, and spreads the answer into the hidden part.
@@ -223,7 +242,7 @@ function compareAround(view: View, other: View, [a, b, c, d, e, f]: Move) {
   const { width, height } = view, { data } = view.image!, { width: W, height: H } = other, s = other.image!.data;
   const columns = Math.ceil(width / BLOCK), rows = Math.ceil(height / BLOCK), grid: Grid = { columns, rows, values: new Float32Array(columns * rows * 5) };
   for (let row = 0, g = 0; row < rows; row++) for (let column = 0; column < columns; column++, g += 5) {
-    let n = 0, r0 = 0, g0 = 0, b0 = 0, light = 0, light2 = 0, gap = 0, gap2 = 0;
+    let n = 0, r0 = 0, g0 = 0, b0 = 0, level = 0, level2 = 0, gap = 0, gap2 = 0;
     for (let y = row * BLOCK + 1; y < Math.min(height, (row + 1) * BLOCK); y += 2) for (let x = column * BLOCK + 1; x < Math.min(width, (column + 1) * BLOCK); x += 2) {
       if (view.blocked[y * width + x]) continue;
       const u = a * x + b * y + c, v = d * x + e * y + f;
@@ -233,16 +252,18 @@ function compareAround(view: View, other: View, [a, b, c, d, e, f]: Move) {
       const fx = u - x0, fy = v - y0, p = i * 4, q = p + W * 4, o = (y * width + x) * 4;
       const read = (ch: number) => (s[p + ch] * (1 - fx) + s[p + 4 + ch] * fx) * (1 - fy) + (s[q + ch] * (1 - fx) + s[q + 4 + ch] * fx) * fy;
       const dr = data[o] - read(0), dg = data[o + 1] - read(1), db = data[o + 2] - read(2), l = (data[o] + data[o + 1] + data[o + 2]) / 3, m = (dr + dg + db) / 3;
-      n++; r0 += dr; g0 += dg; b0 += db; light += l; light2 += l * l; gap += m; gap2 += m * m;
+      n++; r0 += dr; g0 += dg; b0 += db; level += l; level2 += l * l; gap += m; gap2 += m * m;
     }
     if (n < 4) continue;
-    const spread = Math.sqrt(Math.max(0, light2 / n - (light / n) ** 2)), wrong = Math.sqrt(Math.max(0, gap2 / n - (gap / n) ** 2));
+    const spread = Math.sqrt(Math.max(0, level2 / n - (level / n) ** 2)), wrong = Math.sqrt(Math.max(0, gap2 / n - (gap / n) ** 2));
     const values = grid.values;
-    values[g] = r0 / n; values[g + 1] = g0 / n; values[g + 2] = b0 / n; 
     // Plain wall fits anywhere, so blocks with detail have more to say.
     values[g + 4] = Math.min(1, (spread + PLAIN) / DETAIL);
     // Camera noise alone is no reason to refuse: a few steps are always allowed.
     values[g + 3] = Math.max(wrong / (spread + 8), Math.max(Math.abs(r0), Math.abs(g0), Math.abs(b0)) / n / SHIFT * FIT);
+    // Where the pictures don't fit, their difference says nothing about the light.
+    const light = Math.max(0, 1 - wrong / (spread + 8) / FIT);
+    values[g] = r0 / n * light; values[g + 1] = g0 / n * light; values[g + 2] = b0 / n * light;
   }
   spread(grid);
   const { values } = grid, shift = [0, 0, 0], out = {

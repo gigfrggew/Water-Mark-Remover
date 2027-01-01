@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { Pace } from '../../src/engine/pace';
-import { covered, search, settle, viewOf, type View } from '../../src/video/background';
+import { covered, hiddenIn, search, settle, viewOf, type View } from '../../src/video/background';
 import { agree, back, corners, dropStill, follow, greys, rescale, STAY, joined, type Move } from '../../src/video/motion';
 import { paint, type Paint } from '../fixtures/synthetic';
 
@@ -54,9 +54,9 @@ describe('bringing back what a mark hides', () => {
       views.push(viewOf(shown, marked(i) ? mark : none, i && !cuts.includes(i) ? views[i - 1] : null, joined(old, back(now))));
     });
     views.forEach((view, i) => settle(view, views[Math.min(frames - 1, i + 5)]));
-    return { truth, views, at: (i: number) => search(views[i], (d) => views[i + d] ?? null, new Pace()) };
+    return { truth, views, at: async (i: number) => { const hidden = hiddenIn(views[i]); return { hidden, ...await search(views[i], hidden, (d) => views[i + d] ?? null, new Pace()) }; } };
   };
-  const wrong = (truth: { data: Uint8ClampedArray }, { hidden: list, colour, count }: Awaited<ReturnType<typeof search>>) => {
+  const wrong = (truth: { data: Uint8ClampedArray }, { hidden: list, colour, count }: Awaited<ReturnType<ReturnType<typeof film>['at']>>) => {
     let sum = 0, n = 0;
     list.forEach((p, k) => { if (count[k]) for (let c = 0; c < 3; c++) { sum += Math.abs(truth.data[p * 4 + c] - colour[k * 3 + c]); n++; } });
     return n ? sum / n : 0;

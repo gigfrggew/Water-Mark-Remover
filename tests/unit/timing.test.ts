@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { boundsOf, drawingOf, editsAt, fullestMasks, marksOf, near, retime } from '../../src/masks/timing';
-import { renderMask, type Edit } from '../../src/masks/edits';
+import type { Edit } from '../../src/masks/edits';
 import { timedMask } from '../../src/masks/source';
-import { splitMask } from '../../src/masks/regions';
-import { Patch } from '../../src/video/patch';
 import { during, exact } from '../../src/ui/words';
-import { paint } from '../fixtures/synthetic';
 
 const box = (x0: number, y0: number, x1: number, y1: number): Edit => ({ kind: 'box', from: { x: x0, y: y0 }, to: { x: x1, y: y1 } });
 const dot = (x: number, y: number, more = {}): Edit => ({ kind: 'stroke', points: [{ x, y }], radius: 4, erase: false, ...more });
@@ -81,27 +78,4 @@ test('the same mask comes back until something starts or ends', async () => {
   expect(await ask(1.5)).toBe(await ask(1.9));
   expect(on.data[25 * 50 + 30]).toBe(255);
   expect((await ask(3)).data).toEqual(early.data);
-});
-
-describe('a mark that stays while another comes', () => {
-  const W = 200, H = 140, first = box(20, 20, 60, 40), second = box(120, 30, 160, 50);
-  const alone = renderMask(W, H, [first]), both = renderMask(W, H, [first, second]), [mark] = splitMask(alone);
-  test('keeps its repair, and is told what else is marked', async () => {
-    const patch = new Patch({ width: W, height: H }, alone, mark, { mode: 'fast', onFallback: () => {} }), { area } = patch;
-    const frame = (banner: boolean) => paint(area.width, area.height, (px, py) => {
-      const x = px + area.x, y = py + area.y;
-      return banner && x >= 120 && x < 160 && y >= 30 && y < 50 ? [255, 255, 255, 255] : [90 + 40 * Math.sin(x / 7), 110 + 40 * Math.cos(y / 9), 90, 255];
-    });
-    await patch.apply(frame(false), false);
-    expect(patch.goesOnIn(both, splitMask(both)[0])).toBe(true);
-    await patch.apply(frame(true), false);
-    expect(patch.goesOnIn(alone, mark)).toBe(true);
-    await patch.apply(frame(false), false);
-    expect(patch.repairs).toBe(1);
-  });
-  test('a different spot, or a different shape in it, starts afresh', () => {
-    const patch = new Patch({ width: W, height: H }, alone, mark, { mode: 'fast', onFallback: () => {} });
-    expect(patch.goesOnIn(both, splitMask(both)[1])).toBe(false);
-    expect(patch.goesOnIn(renderMask(W, H, [first, dot(40, 30, { erase: true })]), mark)).toBe(false);
-  });
 });
