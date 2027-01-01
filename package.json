@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": { "node": "22.x" },
   "scripts": {
     "predev": "node scripts/prepare-ai.mjs",
     "dev": "vite",
@@ -15,6 +16,7 @@
     "test:ai": "playwright test --project=real-ai"
   },
   "dependencies": {
+    "mediabunny": "1.66.8",
     "onnxruntime-web": "1.31.1",
     "preact": "11.3.0"
   },

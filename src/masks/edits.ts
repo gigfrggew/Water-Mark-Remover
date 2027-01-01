@@ -5,13 +5,16 @@ export interface Point { x: number; y: number }
 /** One mark, in picture pixels. Kept as shapes, not pixels, so undo stays cheap on phones. */
 export type Edit =
   | { kind: 'box'; from: Point; to: Point }
-  | { kind: 'stroke'; points: Point[]; radius: number; erase: boolean };
+  /** `joins` is the place in the list of the mark this is painted onto. Without it, the stroke is a mark of its own. */
+  | { kind: 'stroke'; points: Point[]; radius: number; erase: boolean; joins?: number }
+  /** Videos only: when the mark at place `mark` in the list is there. Being an edit, it can be undone like the rest. */
+  | { kind: 'time'; mark: number; from: number; to: number };
 
 export function renderMask(width: number, height: number, edits: readonly Edit[]): Mask {
   const mask: Mask = { width, height, data: new Uint8Array(width * height) };
   for (const edit of edits) {
     if (edit.kind === 'box') fillBox(mask, edit.from, edit.to);
-    else fillStroke(mask, edit.points, edit.radius, edit.erase ? 0 : 255);
+    else if (edit.kind === 'stroke') fillStroke(mask, edit.points, edit.radius, edit.erase ? 0 : 255);
   }
   return mask;
 }

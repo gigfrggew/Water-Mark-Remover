@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { button, markLogo, openPicture, removeButton, stage } from './helpers';
 
@@ -71,6 +72,21 @@ for (const [name, width, height] of all) {
     await removeButton(page).click();
     await expect(page.getByRole('slider', { name: 'Compare before and after' })).toBeVisible();
     await check('result');
+
+    await page.goto('/');
+    await page.getByLabel('Choose an image or video').setInputFiles({ name: 'A rather long name for a holiday video.mp4', mimeType: '', buffer: readFileSync('tests/fixtures/video/moving.mp4') });
+    await expect(page.getByLabel('Frame to mark')).toBeVisible();
+    await page.getByRole('radio', { name: 'Brush' }).check({ force: true });
+    await page.keyboard.press('r');
+    const b = (await stage(page).boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2 - 20, b.y + b.height / 2 - 20); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 20, b.y + b.height / 2 + 20); await page.mouse.up();
+    await check('video-mark');
+    await button(page, 'Remove from video').click();
+    await expect(button(page, 'Save video')).toBeVisible();
+    await check('video-result');
+    await page.goto('/');
+    await expect(page.getByText('% done')).toBeVisible();
+    await check('start-unfinished');
     await page.close();
   });
 }

@@ -23,7 +23,8 @@ const TOGETHER = 2_000_000;
 /** Enough picture around any mark for the AI to work at full detail. */
 const AI_MARGIN = 256;
 
-function around(mark: Rect, picture: { width: number; height: number }): Rect {
+/** The mark and enough picture around it for the AI. */
+export function around(mark: Rect, picture: { width: number; height: number }): Rect {
   const x = Math.max(0, mark.x - AI_MARGIN), y = Math.max(0, mark.y - AI_MARGIN);
   return { x, y, width: Math.min(picture.width, mark.x + mark.width + AI_MARGIN) - x, height: Math.min(picture.height, mark.y + mark.height + AI_MARGIN) - y };
 }

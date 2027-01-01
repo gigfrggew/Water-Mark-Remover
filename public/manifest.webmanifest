@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Watermark Remover",
   "short_name": "Watermarks",
-  "description": "Remove watermarks and logos from your own pictures, on your own device.",
+  "description": "Remove watermarks and logos from your own pictures and videos, on your own device.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
