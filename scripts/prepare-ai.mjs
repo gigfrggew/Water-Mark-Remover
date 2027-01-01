@@ -2,7 +2,7 @@
 // The model comes from https://huggingface.co/othytenk/lama-int4-int8 (Apache 2.0).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
 const MODEL = {
@@ -16,7 +16,7 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const matches = (file, hash) => existsSync(file) && sha256(readFileSync(file)) === hash;
 
 const library = JSON.parse(readFileSync(`${ORT}/package.json`, 'utf8')).version;
-const version = sha256(`${library} ${MODEL.simplified} ${PART} 1`).slice(0, 12);
+const version = sha256(`${library} ${MODEL.simplified} ${PART} 2`).slice(0, 12);
 if (existsSync(`${OUT}/files.json`) && JSON.parse(readFileSync(`${OUT}/files.json`, 'utf8')).version === version) process.exit(0);
 
 mkdirSync('models', { recursive: true });
@@ -46,12 +46,13 @@ function split(name, data, gzip) {
   return { gzip, parts };
 }
 const libraryFile = `ort-${library}.mjs`;
-copyFileSync(`${ORT}/dist/ort.webgpu.bundle.min.mjs`, `${OUT}/${libraryFile}`);
+const libraryCode = readFileSync(`${ORT}/dist/ort.webgpu.bundle.min.mjs`);
+writeFileSync(`${OUT}/${libraryFile}`, libraryCode);
 const files = {
-  version, library: libraryFile,
+  version, library: { file: libraryFile, size: libraryCode.length, sha256: sha256(libraryCode) },
   engine: split('engine', gzipSync(readFileSync(`${ORT}/dist/ort-wasm-simd-threaded.asyncify.wasm`), { level: 9 }), true),
   model: split('model', readFileSync(simple), false),
 };
 writeFileSync(`${OUT}/files.json`, JSON.stringify(files, null, 2));
-const total = [...files.engine.parts, ...files.model.parts].reduce((sum, p) => sum + p.size, 0);
+const total = files.library.size + [...files.engine.parts, ...files.model.parts].reduce((sum, p) => sum + p.size, 0);
 console.log(`AI ready: ${(total / 1e6).toFixed(1)} MB in ${files.engine.parts.length + files.model.parts.length} parts`);

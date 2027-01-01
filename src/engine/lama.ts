@@ -1,5 +1,5 @@
 import { detectCapabilities } from '../device/capabilities';
-import { isStored } from '../models/store';
+import { isStored, saveForOffline } from '../models/store';
 import type { Painter } from './best-fill';
 import type { FromWorker, ToWorker } from './lama-worker';
 import { AiUnavailable } from './repair';
@@ -15,6 +15,8 @@ let worker: Worker | null = null, idle: ReturnType<typeof setTimeout> | undefine
 export const AI_MEGABYTES = 41;
 
 export const aiIsStored = () => isStored(base());
+/** Downloads the AI without opening it. */
+export const saveAiForOffline = (onShare: (share: number) => void, signal: AbortSignal) => saveForOffline(base(), onShare, signal);
 
 function close() {
   clearTimeout(idle);

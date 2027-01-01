@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { markLogo, openPicture, removeButton, stage } from './helpers';
+import { button, markLogo, openPicture, removeButton, stage } from './helpers';
 
 const sizes: [string, number, number][] = [
   ['small phone', 320, 568], ['android phone', 360, 740], ['iphone', 390, 844], ['large phone', 430, 932],
@@ -50,8 +50,18 @@ for (const [name, width, height] of all) {
       expect(await problems(page), state).toEqual([]);
       await page.screenshot({ path: `.shots/${width}x${height}-${state}.png` });
     };
+    // The start screen at its fullest: a download that failed, and a way to install.
+    await page.addInitScript(() => { (window as any).GestureEvent = Event; Cache.prototype.put = async () => { throw new Error('full'); }; });
     await page.goto('/');
+    await expect(button(page, 'Save for offline use (41 MB)')).toBeVisible();
     await check('start');
+    await button(page, 'Save for offline use (41 MB)').click();
+    await expect(button(page, 'Try again')).toBeVisible({ timeout: 15_000 });
+    await check('start-problem');
+    await button(page, 'How to install').click();
+    await expect(button(page, 'Got it')).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: `.shots/${width}x${height}-install.png` });
+    await button(page, 'Got it').click();
     await openPicture(page);
     await page.getByRole('radio', { name: 'Brush' }).check({ force: true });
     await check('mark');
