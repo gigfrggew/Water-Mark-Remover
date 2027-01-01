@@ -8,7 +8,7 @@ Mark a watermark once, and the app removes it from every frame. Everything happe
 |---|---|
 | Videos | MP4, MOV and WebM: up to 2 minutes on computers, 30 seconds on phones |
 | Time for each mark | **Starts here** and **Ends here**, and `‹` `›` to move one frame |
-| Preview | The first 5 seconds of work, before doing the whole video |
+| Preview | 5 seconds from the frame you are looking at, before doing the whole video |
 | Real background | When the camera moves, the hidden part is taken from frames that show it |
 | Less flicker | One repair is carried along with the picture, instead of a new one for each frame |
 | Stop and Continue | Finished pieces are kept, also after closing the tab |
