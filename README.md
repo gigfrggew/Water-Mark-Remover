@@ -4,9 +4,9 @@ A lightweight web app that removes watermarks, logos, date stamps and text from 
 
 Only edit content you own or have permission to edit.
 
-**Status:** Phases 1 (editor), 2 (AI repair) and 3 (offline and installable) of 7 are done. Phase 4 (video) is built and waiting to be tested by hand.
+**Status:** Phases 1 (editor), 2 (AI repair), 3 (offline and installable) and 4 (video) of 7 are done.
 
-**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, and [the smarter repair guide](docs/SMARTER-REPAIR-GUIDE.md) explains how the real picture comes back, in simple words.
+**New here?** [The Phase 2 guide](docs/PHASE-2-GUIDE.md) explains how the AI repair works, [the Phase 3 guide](docs/PHASE-3-GUIDE.md) explains offline use and installing, [the Phase 4 guide](docs/PHASE-4-GUIDE.md) explains video, and [the smarter repair guide](docs/SMARTER-REPAIR-GUIDE.md) explains how the real picture comes back, in simple words.
 
 ## What works now
 
@@ -47,7 +47,6 @@ You need [Node.js](https://nodejs.org) 22.12 or newer (not 23 or 25), Git and Go
 ```
 git clone https://github.com/gigfrggew/Water-Mark-Remover.git
 cd Water-Mark-Remover
-git checkout phase-4-video
 npm ci
 npm run dev
 ```
@@ -95,9 +94,9 @@ To undo a bad update, open the project's **Deployments** on Vercel and roll back
 
 ## Carry on from here
 
-`main` holds the approved Phases 1 to 3. `phase-4-video` holds Phase 4. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
+`main` holds the approved Phases 1 to 4. Each phase gets its own branch, and is merged only after it has been tested by hand and approved.
 
-**To approve Phase 4, try these by hand** with clips of 10 to 30 seconds:
+**Still worth trying by hand for Phase 4**, with clips of 10 to 30 seconds:
 
 - [ ] A clip with a still background, a moving one, and one with scene cuts
 - [ ] A mark with a start or end only changes the video during that time
