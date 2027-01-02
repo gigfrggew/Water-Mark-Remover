@@ -32,7 +32,7 @@ beforeEach(() => {
       const name = url.replace(BASE, '');
       asked.push(name);
       if (!online) throw new TypeError('Failed to fetch');
-      if (name === 'files.json') return new Response(JSON.stringify(files));
+      if (name === 'files-2.json') return new Response(JSON.stringify(files));
       const data = served.get(name);
       return data ? new Response(data as BodyInit) : new Response('no', { status: 404 });
     },
@@ -52,7 +52,7 @@ test('the second time nothing is downloaded, even offline', async () => {
   online = false; asked = [];
   expect((await loadManifest(BASE)).version).toBe('v1');
   expect(await loadFile(BASE, files.model, () => {})).toEqual(model);
-  expect(asked).toEqual(['files.json']);
+  expect(asked).toEqual(['files-2.json']);
 });
 test('a damaged part is refused and never kept', async () => {
   const good = served.get('model-1.bin')!;
@@ -102,7 +102,7 @@ test('saving for offline reports the whole download and skips what is there', as
   expect(seen.at(-1)).toBe(1);
   asked = [];
   await saveForOffline(BASE, () => {});
-  expect(asked).toEqual(['files.json']);
+  expect(asked).toEqual(['files-2.json']);
 });
 test('the library is kept in a form browsers accept as code', async () => {
   await saveForOffline(BASE, () => {});

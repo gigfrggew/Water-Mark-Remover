@@ -21,7 +21,7 @@ function pretendAi() {
   const engine = gzipSync('engine'), model = [Buffer.alloc(3000, 1), Buffer.alloc(3000, 2)];
   const part = (file: string, body: Buffer) => ({ file, size: body.length, sha256: createHash('sha256').update(body).digest('hex') });
   const list = { version: 't', library: part('ort.mjs', code), engine: { gzip: true, parts: [part('engine.bin', engine)] }, model: { gzip: false, parts: model.map((m, i) => part(`model-${i}.bin`, m)) } };
-  return { '/ai/files.json': Buffer.from(JSON.stringify(list)), '/ai/ort.mjs': code, '/ai/engine.bin': engine, '/ai/model-0.bin': model[0], '/ai/model-1.bin': model[1] } as Record<string, Buffer>;
+  return { '/ai/files-2.json': Buffer.from(JSON.stringify(list)), '/ai/ort.mjs': code, '/ai/engine.bin': engine, '/ai/model-0.bin': model[0], '/ai/model-1.bin': model[1] } as Record<string, Buffer>;
 }
 
 /** The built app on a server of its own. Stopping it is a real loss of connection, for the service worker too. */

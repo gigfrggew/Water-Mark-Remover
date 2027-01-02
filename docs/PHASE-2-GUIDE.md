@@ -42,7 +42,7 @@ flowchart TD
 | **WebGPU** | Lets a web page use the graphics chip (GPU) for calculations |
 | **WebAssembly (WASM)** | Near-native code in the browser. Runs the AI on the processor (CPU) when there is no GPU |
 | **Web Worker** | A background thread, so heavy work doesn't freeze the page |
-| **Tile** | A 512 x 512 input. The model accepts only this size |
+| **Tile** | One piece of picture that the AI is shown, 256 to 512 pixels on each side |
 | **Quantized** | Weights stored with fewer bits (4 and 8 instead of 32), which makes the file much smaller |
 
 ## How each part works
@@ -56,11 +56,11 @@ Even with AI chosen, `suitsFastFill()` picks Fast mode when:
 - **the background is plain**, because Fast mode is already exact there
 - **there are see-through pixels nearby**, because the model doesn't understand transparency
 
-### 2. Tiles: fitting any picture into a 512 x 512 model
+### 2. Tiles: showing the AI just enough picture
 **File:** `src/engine/best-fill.ts`
 
 1. **Cut.** `planTiles()` cuts a mark into pieces of up to 440 pixels. Neighbours overlap by 32 pixels.
-2. **Add context.** Each piece is shown to the AI with the picture around it, because the AI needs clues. This square is 512 to 768 pixels wide and is shrunk to 512 if needed.
+2. **Add context.** Each piece is shown to the AI with the picture around it, because the AI needs clues. Each side is 1.75 times the mark's, from 256 to 512 pixels. Above that, the picture is shrunk to fit. The AI's time grows with the area, so small marks and narrow banners are done much sooner.
 3. **Hide the watermark.** `shrink()` sends two arrays: the picture, and a "hole" map where 1 means missing. No watermark colour is sent, or it would leak into the result.
 4. **Paint.** Tiles run one after another, so each can see what the previous one painted.
 5. **Blend.** `sharesOf()` mixes old and new gradually across the overlap, so no line shows at the join.
@@ -76,18 +76,20 @@ The page and the worker talk by messages:
 page   -> worker   { base, gpu }          "start up"
 worker -> page     { status: download }   progress
 worker -> page     { ready }
-page   -> worker   { image, hole }        one tile
+page   -> worker   { image, hole,         one tile
+                     width, height }
 worker -> page     { painted }            the result
 ```
 
 - The arrays are **transferred**, not copied, which saves time and memory.
 - **Cancel** terminates the worker, so it stops at once even in the middle of a calculation.
+- Once the AI is on the device, it opens with the first mark you draw, so it is ready sooner. `openEarly()` never downloads anything for a first use.
 - After 2 idle minutes the worker closes to free memory. The next repair has to prepare the AI again, but doesn't download it again.
 
 ### 4. Downloading once
 **File:** `src/models/store.ts`
 
-- The model and engine are served in parts of up to 8 MB. `files.json` lists each part with its size and **SHA-256** hash (a fingerprint of its contents).
+- The model and engine are served in parts of up to 8 MB. `files-2.json` lists each part with its size and **SHA-256** hash (a fingerprint of its contents).
 - Each part is checked against its hash, then kept in the browser's **Cache Storage**. A damaged part is never used.
 - If the connection drops, finished parts are kept and only the rest is downloaded next time.
 

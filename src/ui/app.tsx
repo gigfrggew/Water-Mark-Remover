@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { detectCapabilities } from '../device/capabilities';
-import { AI_MEGABYTES, aiIsStored } from '../engine/lama';
+import { AI_MEGABYTES, aiIsStored, openEarly } from '../engine/lama';
 import { NothingToRepairFrom, type AiStatus, type AiUnavailable, type Mode } from '../engine/repair';
 import type { Edit } from '../masks/edits';
 import { add, emptyHistory, redo, undo } from '../masks/history';
@@ -205,6 +205,9 @@ export function App() {
     detectCapabilities().then(({ ai }) => setCanUseAi(ai !== 'none'));
     aiIsStored().then(setAiStored);
   }, []);
+
+  // Opening the AI takes a few seconds, so it starts with the first mark. Nothing is downloaded for this.
+  useEffect(() => { if (picture && !cleaned && canUseAi && aiStored && mode === 'best' && history.done.length) openEarly(); }, [history.done, mode, aiStored, canUseAi]);
 
   // These listen on the whole page, and always need the newest state.
   const actions = { offer, undo: () => videoBack.current ? videoBack.current() : cleaned ? backToMarks() : setHistory(undo), redo: () => { if (!cleaned && !videoBack.current) setHistory(redo); }, setTool, setBrushSize };
