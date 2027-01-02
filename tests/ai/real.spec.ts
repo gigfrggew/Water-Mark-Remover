@@ -10,7 +10,7 @@ test('the real AI carries stripes on through a mark', async ({ page }) => {
   // Diagonal stripes, with a grey block over them. The AI has to join each stripe up again.
   const stripe = (x: number, y: number) => ((x + y) % 80 < 40 ? [200, 60, 40, 255] : [40, 80, 160, 255]);
   await page.goto('/');
-  await page.getByLabel('Choose an image').setInputFiles({
+  await page.getByLabel('Choose a photo').setInputFiles({
     name: 'stripes.png', mimeType: 'image/png',
     buffer: png(320, 200, (x, y) => (x >= 200 && x < 280 && y >= 130 && y < 170 ? [128, 128, 128, 255] : stripe(x, y))),
   });
@@ -39,7 +39,7 @@ test('the real AI works with the connection gone', async ({ page, context }) => 
   await site.stop();
   const later = await context.newPage();
   await later.goto(site.url);
-  await later.getByLabel('Choose an image').setInputFiles(busyPicture);
+  await later.getByLabel('Choose a photo').setInputFiles(busyPicture);
   await expect(stage(later)).toBeVisible();
   await markLogo(later);
   await removeButton(later).click();

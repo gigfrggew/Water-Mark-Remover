@@ -8,8 +8,9 @@ import { checkFile, OpenError, openImage, type OpenFailure, type Opened, type Ou
 import { NothingMarked, removeMarked } from '../image/remove';
 import { canShare, download, encode, outputName, outputTypes, share } from '../image/save';
 import { BRUSH, FileButton, MarkControls, ReplaceDialog, ResultControls } from './controls';
+import { Home } from './home/home';
 import { Icon } from './icons';
-import { OfflinePanel, useOffline } from './offline';
+import { OfflinePanel, UpdateNotice, useOffline } from './offline';
 import { Stage, type Tool } from './stage';
 import type { OpenedVideo, VideoFailure } from '../video/open';
 import type { Job as VideoJob } from '../video/parts';
@@ -259,18 +260,11 @@ export function App() {
   );
 
   if (!picture && !video) return (
-    <main class={dropping ? 'start dropping' : 'start'}>
-      <div class="welcome">
-        <h1>Watermark Remover</h1>
-        <p>Paint over a logo or text and it is removed. Your files stay on this device.</p>
-        <FileButton label="Choose an image or video" class="primary" onFile={offer}>{busy ? 'Opening…' : 'Choose an image or video'}</FileButton>
-        <p class="hint"><span class="mouse-only">Or drop or paste one here. </span>JPG, PNG, WebP, MP4, MOV or WebM.</p>
-        {alert}
-      </div>
+    <Home opening={!!busy} dropping={dropping} onFile={offer} notice={NOTICE} offline={<OfflinePanel offline={offline} />}>
+      {alert}
+      <UpdateNotice offline={offline} />
       <Unfinished busy={!!busy} onProblem={setProblem} onContinue={(job) => void run('open', () => openVideo(job.file, job), whyNotOpened)} />
-      <OfflinePanel offline={offline} />
-      <p class="hint notice">{NOTICE}</p>
-    </main>
+    </Home>
   );
 
   const name = video ? video.opened.name : picture!.name, mark = (edit: Edit) => { if (!working.current) { setProblem(''); setHistory((h) => add(h, edit)); } };

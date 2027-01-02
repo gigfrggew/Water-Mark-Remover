@@ -3,7 +3,7 @@ import { hugePng, png } from '../fixtures/files';
 import { button, markLogo, openPicture, picture, removeButton, stage } from './helpers';
 
 const choose = (page: Page, name: string, buffer: Buffer) =>
-  page.getByLabel(/Choose an image|Open another image/).setInputFiles({ name, mimeType: 'image/png', buffer });
+  page.getByLabel(/Choose a photo|Open another image/).setInputFiles({ name, mimeType: 'image/png', buffer });
 const drag = async (page: Page) => {
   const b = (await stage(page).boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
   await page.mouse.move(x - 60, y - 60); await page.mouse.down(); await page.mouse.move(x + 5, y + 5, { steps: 3 }); await page.mouse.up();

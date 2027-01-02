@@ -38,7 +38,7 @@ async function standIn(page: Page, behaviour: Behaviour = {}) {
     return state.online && name !== state.missing ? route.fulfill({ contentType: files[name].type, body: files[name].body, headers: { 'Cross-Origin-Embedder-Policy': 'require-corp' } }) : route.abort();
   });
   await page.goto('/');
-  await page.getByLabel('Choose an image').setInputFiles(busyPicture);
+  await page.getByLabel('Choose a photo').setInputFiles(busyPicture);
   await expect(stage(page)).toBeVisible();
   return { asked, state };
 }
@@ -68,7 +68,7 @@ test('the AI is downloaded once, and never before it is needed', async ({ page }
   await expect(button(page, 'Save image')).toBeVisible();
   expect(asked).toEqual([]);
   await page.reload();
-  await page.getByLabel('Choose an image').setInputFiles(busyPicture);
+  await page.getByLabel('Choose a photo').setInputFiles(busyPicture);
   await markLogo(page);
   await removeButton(page).click();
   await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
@@ -80,7 +80,7 @@ test('an AI that is on the device opens with the first mark, and only when it is
   await markLogo(page);
   await removeButton(page).click();
   await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
-  const again = async () => { await page.reload(); asked.length = 0; await page.getByLabel('Choose an image').setInputFiles(busyPicture); await expect(stage(page)).toBeVisible(); };
+  const again = async () => { await page.reload(); asked.length = 0; await page.getByLabel('Choose a photo').setInputFiles(busyPicture); await expect(stage(page)).toBeVisible(); };
   await again();
   await page.getByRole('radio', { name: 'Fast' }).check({ force: true });
   await markLogo(page);
