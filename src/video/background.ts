@@ -301,3 +301,16 @@ function spread(grid: Grid) {
     for (let c = 0; c < 4; c++) values[p + c] = (small.values[q + c] * (1 - fx) + small.values[q + right + c] * fx) * (1 - fy) + (small.values[q + down + c] * (1 - fx) + small.values[q + down + right + c] * fx) * fy;
   }
 }
+
+/** Which share of the hidden pixels lies where these two pictures fit worse than `limit`. */
+export function misfit(view: View, other: View, move: Move, hidden: readonly number[], limit: number): number {
+  const { width } = view, fit = compareAround(view, other, move), [a, b, c, d, e, f] = move;
+  let bad = 0, all = 0;
+  for (let k = 0; k < hidden.length; k += 5) {
+    const x = hidden[k] % width, y = (hidden[k] - x) / width, u = a * x + b * y + c, v = d * x + e * y + f;
+    fit.at(x, y);
+    all++;
+    if (u < 0 || v < 0 || u > other.width - 1 || v > other.height - 1 || fit.off > limit) bad++;
+  }
+  return all ? bad / all : 0;
+}

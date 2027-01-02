@@ -65,6 +65,8 @@ Setting a time is an edit like any other, so undo and Continue work with it. `ma
 
 - What no frame shows is painted once and kept as a **key**. Later frames move that painting along with the picture.
 - It is used again only while it still fits. When more than a quarter is missing, the AI starts afresh from real pixels only. Otherwise a small mistake would guide the next painting, and grow.
+- The AI is slow, so it paints **ahead**: one frame now and one up to 30 frames later, as far as the picture still fits. The frames between are made from both paintings. If the two differ, only one is used, because a mix would show both at once.
+- Where the picture changes fast, the paintings are closer together, down to every third frame.
 - `hideSeams()` evens out the steps between pieces that come from different frames.
 
 ### 4. Sound, size and saved progress
