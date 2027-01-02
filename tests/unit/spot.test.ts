@@ -89,6 +89,41 @@ describe('one mark through a whole video', () => {
     expect(paintings).toBeLessThan(4);
     for (let i = 2; i < 24; i += 2) expect(apart(out[i], out[i - 2], 1), `frame ${i}`).toBeLessThan(5);
   });
+  describe('with the AI', () => {
+    /** Paints plain green, and remembers how often it was asked. */
+    const ai = () => { const sizes: number[] = [], painter: Painter = async (image, hole) => { sizes.push(hole.length); const n = hole.length; return image.map((v, i) => (hole[i % n] ? [40, 200, 40][Math.floor(i / n)] : v * 255)); }; return { sizes, painter }; };
+    const still = (options: Partial<SpotOptions>, more: Partial<Film> = {}) => run({ frames: 60, at: (i) => grainy(world(), i * 7), options: { mode: 'best', ...options }, ...more });
+    test('a calm second needs no more than two paintings', async () => {
+      const { painter, sizes } = ai(), { out } = await still({ painter });
+      expect(sizes.length).toBeLessThanOrEqual(3);
+      for (let i = 1; i < 60; i++) expect(apart(out[i], out[i - 1]), `frame ${i}`).toBeLessThan(3);
+    });
+    test('a painting made ahead never crosses a scene cut, or the end of the mark', async () => {
+      const other: Paint = () => [20, 30, 160, 255], { painter } = ai(), painted: number[] = [];
+      const { out, shown } = await still({ painter }, { frames: 16, cuts: [8], at: (i) => (i < 8 ? world() : other), masks: (i) => (i < 13 ? MARK : NONE) });
+      for (let i = 0; i < 16; i++) painted.push(inside(out[i])[1]);
+      expect(Math.max(...painted.slice(0, 8)) - Math.min(...painted.slice(0, 8))).toBeLessThan(6);
+      for (let i = 8; i < 13; i++) inside(out[i]).forEach((v, c) => expect(Math.abs(v - [20, 30, 160][c]), `frame ${i}`).toBeLessThan(6));
+      for (let i = 13; i < 16; i++) expect(out[i].data).toEqual(shown[i].data);
+    });
+    test('two paintings that differ are never both seen', async () => {
+      // The second painting is another colour. A mix of both would be neither.
+      let n = 0;
+      const painter: Painter = async (image, hole) => { const colour = n++ ? [200, 40, 40] : [40, 40, 200], N = hole.length; return image.map((v, i) => (hole[i % N] ? colour[Math.floor(i / N)] : v * 255)); };
+      // The camera stands still while the picture turns into another one, so nothing real is found and the first painting stops fitting.
+      const from = world(), to = world(5), at = (i: number): Paint => (x, y) => { const a = from(x, y), b = to(x, y), dark = x % 9 < 2 ? 60 : 0; return a.map((v, c) => v + (b[c] - v) * i / 39 - (c < 3 ? dark : 0)) as unknown as ReturnType<Paint>; };
+      const { out } = await run({ frames: 40, at, options: { mode: 'best', painter } });
+      expect(n).toBeGreaterThan(1);
+      for (const [i, frame] of out.entries()) { const [r, , b] = inside(frame); expect(Math.abs(r - b), `frame ${i}`).toBeGreaterThan(60); }
+    });
+    test('when the AI stops working while it paints ahead, Fast mode does the rest', async () => {
+      let n = 0;
+      const why: AiUnavailable[] = [], painter: Painter = async (image, hole) => { if (n++) throw new AiUnavailable('device'); return ai().painter(image, hole, { width: 0, height: 0 }, {}); };
+      const { out } = await still({ painter, onFallback: (e) => why.push(e) }, { frames: 8 });
+      expect(why.length).toBeLessThanOrEqual(1);
+      for (const frame of out) expect(Math.max(...inside(frame))).toBeLessThan(230);
+    });
+  });
   test('a box that is larger than its watermark changes nothing about that', async () => {
     const { paintings } = await run({ frames: 12, at: (i) => grainy(world(), i * 7), see: () => false });
     expect(paintings).toBe(1);

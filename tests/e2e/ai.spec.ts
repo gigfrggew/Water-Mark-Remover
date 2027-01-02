@@ -28,7 +28,7 @@ const library = ({ graphics, processor, slow }: Behaviour) => `
 async function standIn(page: Page, behaviour: Behaviour = {}) {
   const engine = gzipSync('pretend engine'), model = Buffer.from('pretend model'), code = Buffer.from(library(behaviour)), asked: string[] = [], state = { online: true, missing: '' };
   const files: Record<string, { body: Buffer | string; type: string }> = {
-    'files.json': { type: 'application/json', body: JSON.stringify({ version: 't', library: part('ort.mjs', code), engine: { gzip: true, parts: [part('engine.bin', engine)] }, model: { gzip: false, parts: [part('model.bin', model)] } }) },
+    'files-2.json': { type: 'application/json', body: JSON.stringify({ version: 't', library: part('ort.mjs', code), engine: { gzip: true, parts: [part('engine.bin', engine)] }, model: { gzip: false, parts: [part('model.bin', model)] } }) },
     'engine.bin': { type: 'application/octet-stream', body: engine }, 'model.bin': { type: 'application/octet-stream', body: model },
     'ort.mjs': { type: 'text/javascript', body: code },
   };
@@ -73,6 +73,29 @@ test('the AI is downloaded once, and never before it is needed', async ({ page }
   await removeButton(page).click();
   await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
   expect(asked).not.toContain('model.bin');
+});
+
+test('an AI that is on the device opens with the first mark, and only when it is wanted', async ({ page }) => {
+  const { asked } = await standIn(page);
+  await markLogo(page);
+  await removeButton(page).click();
+  await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
+  const again = async () => { await page.reload(); asked.length = 0; await page.getByLabel('Choose an image').setInputFiles(busyPicture); await expect(stage(page)).toBeVisible(); };
+  await again();
+  await page.getByRole('radio', { name: 'Fast' }).check({ force: true });
+  await markLogo(page);
+  await page.waitForTimeout(300);
+  expect(page.workers()).toHaveLength(0);
+  await again();
+  expect(page.workers()).toHaveLength(0);
+  await markLogo(page);
+  await expect.poll(() => page.workers().length).toBe(1);
+  await expect.poll(() => asked).toContain('ort.mjs'); // The import, which the service worker answers in the real app.
+  await removeButton(page).click();
+  await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
+  expect(page.workers()).toHaveLength(1);
+  expect(asked).not.toContain('model.bin');
+  expect(asked).not.toContain('engine.bin');
 });
 
 test('choosing Fast uses no AI at all', async ({ page }) => {

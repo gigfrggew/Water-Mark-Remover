@@ -1,10 +1,11 @@
 // Runs the AI away from the page, so the page never freezes.
 import type * as Ort from 'onnxruntime-web';
 import { keepManifest, libraryOf, loadFile, loadManifest, DownloadFailed, sizeOf } from '../models/store';
-import { TILE } from './best-fill';
 import type { AiStatus } from './repair';
+import { waves } from './waves.js';
 
-export type ToWorker = { base: string; gpu: boolean } | { image: Float32Array; hole: Float32Array };
+export type ToWorker = { base: string; gpu: boolean } | Picture;
+interface Picture { image: Float32Array; hole: Float32Array; width: number; height: number }
 export type FromWorker = { status: AiStatus } | { ready: 'gpu' | 'cpu' } | { painted: Float32Array } | { failed: 'download' | 'device'; detail: string };
 
 const page = self as unknown as { postMessage(m: FromWorker, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<ToWorker>) => void) | null };
@@ -37,11 +38,13 @@ async function open(where: 'gpu' | 'cpu') {
   on = where;
 }
 
-async function run(image: Float32Array, hole: Float32Array): Promise<Float32Array> {
-  const answer = await session.run({
-    image: new ort.Tensor('float32', image, [1, 3, TILE, TILE]),
-    mask: new ort.Tensor('float32', hole, [1, 1, TILE, TILE]),
-  });
+async function run({ image, hole, width, height }: Picture): Promise<Float32Array> {
+  const given: Record<string, Ort.Tensor> = {
+    image: new ort.Tensor('float32', image, [1, 3, height, width]),
+    mask: new ort.Tensor('float32', hole, [1, 1, height, width]),
+  };
+  for (const [name, { dims, data }] of Object.entries(waves(height, width))) given[name] = data instanceof Float32Array ? new ort.Tensor('float32', data, dims) : new ort.Tensor('int64', data, dims);
+  const answer = await session.run(given);
   const out = await answer.output.getData() as Float32Array;
   answer.output.dispose();
   if (!believable(out, image, hole)) throw new Error('The answer does not match the picture.');
@@ -58,10 +61,10 @@ function believable(out: Float32Array, image: Float32Array, hole: Float32Array):
   return !n || off / n < 8;
 }
 
-async function paint(image: Float32Array, hole: Float32Array): Promise<Float32Array> {
+async function paint(picture: Picture): Promise<Float32Array> {
   page.postMessage({ status: { step: 'paint' } });
   try {
-    return await run(image, hole);
+    return await run(picture);
   } catch (error) {
     if (on === 'cpu') throw error;
     console.warn('The graphics chip failed. Using the processor.', error);
@@ -69,7 +72,7 @@ async function paint(image: Float32Array, hole: Float32Array): Promise<Float32Ar
     await session.release().catch(() => {});
     await open('cpu');
     page.postMessage({ status: { step: 'paint' } });
-    return run(image, hole);
+    return run(picture);
   }
 }
 
@@ -79,7 +82,7 @@ page.onmessage = async ({ data }) => {
       await start(data.base, data.gpu);
       page.postMessage({ ready: on });
     } else {
-      const painted = await paint(data.image, data.hole);
+      const painted = await paint(data);
       page.postMessage({ painted }, [painted.buffer]);
     }
   } catch (error) {

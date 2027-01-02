@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 const MODEL = {
   url: 'https://huggingface.co/othytenk/lama-int4-int8/resolve/main/lama_int4_int8_r4.onnx',
   sha256: '4e3b78a253eb4abf21896811c928ffa91214b916e5d6ced24cecdd7999b4aaa1',
-  simplified: 'af3775786bc97fecdedcf93aa6461579f9839d48336a5d2daab43b096b901503',
+  simplified: 'c5b2079b7dc8aeb129f1993cf384d403636483fb29f890b48c156a21c05518bb',
 };
 const PART = 8 * 1024 * 1024; // Well under the 25 MiB limit of the host, and small enough to retry cheaply.
 const OUT = 'public/ai', ORT = 'node_modules/onnxruntime-web';
@@ -30,7 +30,7 @@ const matches = (file, hash) => existsSync(file) && sha256(readFileSync(file)) =
 
 const library = JSON.parse(readFileSync(`${ORT}/package.json`, 'utf8')).version;
 const version = sha256(`${library} ${MODEL.simplified} ${PART} 2`).slice(0, 12);
-if (existsSync(`${OUT}/files.json`) && JSON.parse(readFileSync(`${OUT}/files.json`, 'utf8')).version === version) process.exit(0);
+if (existsSync(`${OUT}/files-2.json`) && JSON.parse(readFileSync(`${OUT}/files-2.json`, 'utf8')).version === version) process.exit(0);
 
 mkdirSync('models', { recursive: true });
 const original = 'models/lama_int4_int8_r4.onnx', simple = 'models/lama-simple.onnx';
@@ -40,7 +40,7 @@ if (!matches(simple, MODEL.simplified)) {
     writeFileSync(original, await download(MODEL.url));
     if (!matches(original, MODEL.sha256)) throw new Error('The downloaded model is not the expected file.');
   }
-  console.log('Simplifying the AI model (about a minute, once)...');
+  console.log('Simplifying the AI model (half a minute, once)...');
   execFileSync(process.execPath, ['scripts/simplify-model.mjs', original, simple], { stdio: 'inherit' });
   if (!matches(simple, MODEL.simplified)) throw new Error('The simplified model is not the expected file.');
 }
@@ -64,6 +64,6 @@ const files = {
   engine: split('engine', gzipSync(readFileSync(`${ORT}/dist/ort-wasm-simd-threaded.asyncify.wasm`), { level: 9 }), true),
   model: split('model', readFileSync(simple), false),
 };
-writeFileSync(`${OUT}/files.json`, JSON.stringify(files, null, 2));
+writeFileSync(`${OUT}/files-2.json`, JSON.stringify(files, null, 2));
 const total = files.library.size + [...files.engine.parts, ...files.model.parts].reduce((sum, p) => sum + p.size, 0);
 console.log(`AI ready: ${(total / 1e6).toFixed(1)} MB in ${files.engine.parts.length + files.model.parts.length} parts`);

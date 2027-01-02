@@ -28,8 +28,15 @@ export async function processVideo(video: OpenedVideo, masks: MaskSource, parts:
   const repairing: SpotOptions = { mode: opts.mode, signal, onStatus: opts.onStatus, painter: opts.painter, onFallback: (why) => opts.onFallback?.(why) };
   const began = performance.now(), start = Math.max(from, parts.reached), length = Math.max(1e-6, to - from);
   const report = (time: number) => {
-    const elapsed = performance.now() - began, did = time - start;
-    onProgress?.(Math.min(1, Math.max(0, (time - from) / length)), elapsed > 3000 && did > 0 ? elapsed / did * Math.max(0, to - time) : null);
+    const elapsed = performance.now() - began, did = time - start, rest = Math.max(0, to - time);
+    let left = 0, other = elapsed;
+    // Paintings are made ahead of time, so each one counts for all the video that it will be used for.
+    for (const { spent, waited, ahead } of repairs) {
+      const ready = Math.min(rest, ahead / video.rate);
+      other -= spent + waited;
+      if (did) left += spent / (did + ready) * (rest - ready);
+    }
+    onProgress?.(Math.min(1, Math.max(0, (time - from) / length)), elapsed > 3000 && did > 0 ? left + other / did * rest : null);
   };
 
   const canvas = new OffscreenCanvas(width, height), g = canvas.getContext('2d', { alpha: false })!;

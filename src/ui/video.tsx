@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AiStatus, AiUnavailable, Mode } from '../engine/repair';
+import { openEarly } from '../engine/lama';
 import { NothingToRepairFrom } from '../engine/repair';
 import type { Edit } from '../masks/edits';
 import { timedMask } from '../masks/source';
@@ -60,6 +61,9 @@ export function VideoScreen({ video, resume, marks, edits, onEdit, canUseAi, aiS
   useEffect(() => { if (!resume) void findJob().then((job) => setOther(job ? job.file.name : '')); }, []);
   useEffect(() => () => { stop.current?.abort(); }, []);
   useEffect(() => () => { if (shown) URL.revokeObjectURL(shown.url); }, [shown]);
+
+  // See the same line for pictures.
+  useEffect(() => { if (!shown && canUseAi && aiStored && mode === 'best' && edits.length) openEarly(); }, [edits, mode, aiStored, canUseAi]);
 
   const canContinue = !!started && started.edits === edits && started.mode === mode && started.reached > -Infinity;
   const share = started ? Math.min(1, Math.max(0, started.reached / video.duration)) : 0;
@@ -163,7 +167,7 @@ export function VideoScreen({ video, resume, marks, edits, onEdit, canUseAi, aiS
     : !edits.length ? 'Mark the watermark first'
     : canContinue ? 'Stopped. Your progress is saved'
     : other ? `Starting replaces your unfinished video ${other}`
-    : mode === 'best' ? aiStored === false ? 'Downloads the AI first (41 MB). Try a preview' : 'AI can take hours on moving video. Try a preview'
+    : mode === 'best' ? aiStored === false ? 'Downloads the AI first (41 MB). Try a preview' : 'AI takes much longer than Fast. Try a preview'
     : 'Try a preview before the whole video';
 
   if (shown) return (

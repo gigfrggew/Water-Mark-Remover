@@ -14,7 +14,8 @@ export class CannotKeep extends Error {
   constructor(readonly reason: 'full' | 'blocked', options?: ErrorOptions) { super(reason, options); }
 }
 
-const SHELF = 'ai', LIST = 'files.json';
+/** Named anew when the AI's files stop fitting older versions of the app. Those then keep using the files they already have. */
+const SHELF = 'ai', LIST = 'files-2.json';
 
 /** The browser's file storage, or null where it is switched off, as in some private windows. */
 const openShelf = (): Promise<Cache | null> => Promise.resolve().then(() => caches.open(SHELF)).catch(() => null);
