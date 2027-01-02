@@ -48,8 +48,8 @@ const AHEAD = [30, 24, 18, 13, 9, 6, 4];
 const LOOSE = 0.6, PART = 0.15;
 /** In parts where nothing fits for that long, one frame in so many is painted. The others are then next to one that is. */
 const CLOSEST = 3;
-/** This badly, a frame that has no painting right next to it gets its own. */
-const WRONG = 0.9;
+/** Where more than `PART` of the spot fits this badly, a frame gets its own painting after all. */
+const WRONG = 0.6;
 /** When two paintings differ by more than this on average, mixing them would show both at once, so only one is used. */
 const ALIKE = 9;
 

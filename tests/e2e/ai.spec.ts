@@ -90,10 +90,12 @@ test('an AI that is on the device opens with the first mark, and only when it is
   expect(page.workers()).toHaveLength(0);
   await markLogo(page);
   await expect.poll(() => page.workers().length).toBe(1);
-  await expect.poll(() => asked).toEqual(['files-2.json']);
+  await expect.poll(() => asked).toContain('ort.mjs'); // The import, which the service worker answers in the real app.
   await removeButton(page).click();
   await expect(page.getByText(/^Repaired with AI/)).toBeVisible();
   expect(page.workers()).toHaveLength(1);
+  expect(asked).not.toContain('model.bin');
+  expect(asked).not.toContain('engine.bin');
 });
 
 test('choosing Fast uses no AI at all', async ({ page }) => {
