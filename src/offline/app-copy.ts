@@ -47,6 +47,9 @@ export function watchForUpdates(onReady: () => void): () => void {
 export async function updateNow(): Promise<void> {
   const waiting = (await navigator.serviceWorker.getRegistration())?.waiting;
   if (!waiting) return location.reload(); // Another tab has already switched.
-  navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-  waiting.postMessage('update');
+  // The browser puts the switch off while the old version is still answering a request, such as for a picture
+  // that is just scrolling into view, and may not come back to it. So this asks until it happens.
+  const ask = () => waiting.postMessage('update'), again = setInterval(ask, 300);
+  navigator.serviceWorker.addEventListener('controllerchange', () => { clearInterval(again); location.reload(); }, { once: true });
+  ask();
 }

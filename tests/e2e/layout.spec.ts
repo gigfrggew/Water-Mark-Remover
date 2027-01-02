@@ -9,16 +9,16 @@ const sizes: [string, number, number][] = [
 const all = sizes.flatMap(([name, w, h]) => [[name, w, h], [`${name} turned`, h, w]] as [string, number, number][]);
 
 /** Everything a person would notice as broken: sideways scroll, clipped or tiny controls, faint text. */
-const problems = (page: Page) => page.evaluate(() => {
+const problems = (page: Page, scrolls = false) => page.evaluate((scrolls) => {
   const found: string[] = [], W = innerWidth, H = innerHeight;
   if (document.documentElement.scrollWidth > W) found.push(`scrolls sideways: ${document.documentElement.scrollWidth} > ${W}`);
-  if (document.documentElement.scrollHeight > H) found.push(`scrolls down: ${document.documentElement.scrollHeight} > ${H}`);
+  if (!scrolls && document.documentElement.scrollHeight > H) found.push(`scrolls down: ${document.documentElement.scrollHeight} > ${H}`);
   const name = (e: Element) => (e.getAttribute('aria-label') || e.textContent || e.tagName).trim().slice(0, 30);
   for (const e of document.querySelectorAll<HTMLElement>('button, label.control, input[type=range]')) {
     const r = e.getBoundingClientRect();
     if (!r.width || !e.checkVisibility({ visibilityProperty: true })) continue;
     if (r.width < 44 || r.height < 44) found.push(`too small to tap: ${name(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`);
-    if (r.left < 0 || r.top < 0 || r.right > W + 0.5 || r.bottom > H + 0.5) found.push(`off screen: ${name(e)}`);
+    if (r.left < 0 || r.right > W + 0.5 || !scrolls && (r.top < 0 || r.bottom > H + 0.5)) found.push(`off screen: ${name(e)}`);
     if (e.scrollWidth > e.clientWidth + 1 && e.tagName !== 'INPUT') found.push(`text cut off: ${name(e)}`);
     const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     if (top && !e.contains(top) && !top.contains(e)) found.push(`covered: ${name(e)} by ${name(top)}`);
@@ -39,7 +39,7 @@ const problems = (page: Page) => page.evaluate(() => {
     if (ratio < 4.5) found.push(`faint text ${ratio.toFixed(1)}: ${name(e)}`);
   }
   return found;
-});
+}, scrolls);
 
 for (const [name, width, height] of all) {
   test(`${name} ${width} x ${height} fits in every state`, async ({ browser, baseURL }) => {
@@ -48,7 +48,13 @@ for (const [name, width, height] of all) {
     const page = await browser.newPage({ baseURL, viewport: { width, height }, hasTouch: touchy, isMobile: touchy, colorScheme: width > height ? 'dark' : 'light' });
     await page.addInitScript(() => { navigator.canShare = () => true; });
     const check = async (state: string) => {
-      expect(await problems(page), state).toEqual([]);
+      // The home page is longer than the screen, but its main button must be on the first screen.
+      const home = state.startsWith('start');
+      if (home) {
+        await page.evaluate(() => scrollTo(0, 0));
+        await expect(page.locator('.copy .primary')).toBeInViewport({ ratio: 1 });
+      }
+      expect(await problems(page, home), state).toEqual([]);
       await page.screenshot({ path: `.shots/${width}x${height}-${state}.png` });
     };
     // The start screen at its fullest: a download that failed, and a way to install.
@@ -74,7 +80,7 @@ for (const [name, width, height] of all) {
     await check('result');
 
     await page.goto('/');
-    await page.getByLabel('Choose an image or video').setInputFiles({ name: 'A rather long name for a holiday video.mp4', mimeType: '', buffer: readFileSync('tests/fixtures/video/moving.mp4') });
+    await page.getByLabel('Choose a photo or video').setInputFiles({ name: 'A rather long name for a holiday video.mp4', mimeType: '', buffer: readFileSync('tests/fixtures/video/moving.mp4') });
     await expect(page.getByLabel('Frame to mark')).toBeVisible();
     await page.getByRole('radio', { name: 'Brush' }).check({ force: true });
     await page.keyboard.press('r');

@@ -29,9 +29,13 @@ export function useOffline(canUseAi: boolean | null, aiStored: boolean | null, o
   const saveApp = () => keepApp().then(() => setApp('saved'), () => setApp('failed'));
   useEffect(() => {
     if (!canKeepApp) return;
-    void saveApp();
+    let stop = () => {};
+    const start = () => { void saveApp(); stop = watchForUpdates(() => setUpdate(true)); };
+    // The page comes first. Keeping a copy of everything waits until the page has loaded.
+    if (document.readyState === 'complete') start();
+    else addEventListener('load', start, { once: true });
     if (isInstalled()) void keepForGood();
-    return watchForUpdates(() => setUpdate(true));
+    return () => { removeEventListener('load', start); stop(); };
   }, []);
 
   async function save() {
@@ -59,15 +63,18 @@ export function useOffline(canUseAi: boolean | null, aiStored: boolean | null, o
   return { status, share, problem, update, megabytes: canUseAi && !aiStored ? AI_MEGABYTES : 0, save, cancel: () => download.current?.abort() };
 }
 
+/** Shown beside the main button, where it is seen without scrolling. */
+export const UpdateNotice = ({ offline }: { offline: ReturnType<typeof useOffline> }) => offline.update
+  ? <div class="news"><p>A new version is ready.</p><button type="button" onClick={updateNow}>Update now</button></div> : null;
+
 export function OfflinePanel({ offline }: { offline: ReturnType<typeof useOffline> }) {
-  const { status, share, problem, update, megabytes, save, cancel } = offline;
+  const { status, share, problem, megabytes, save, cancel } = offline;
   const [install, setInstall] = useState(howToInstall);
   const [steps, setSteps] = useState(false);
   useEffect(() => onInstallChange(() => setInstall(howToInstall())), []);
 
   return (
     <section class="offline" aria-label="Offline use and installing">
-      {update && <div class="news"><p>A new version is ready.</p><button type="button" onClick={updateNow}>Update now</button></div>}
       <p class={problem ? 'problem' : 'hint ready'} role="status">
         {status === 'saving' ? `Saving for offline use, ${Math.floor(share! * 100)}%`
           : status === 'ready' ? <><Icon name="check" />Ready for offline use</>

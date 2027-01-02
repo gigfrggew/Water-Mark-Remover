@@ -8,7 +8,7 @@ const test = base.extend<{ site: Awaited<ReturnType<typeof openSite>> }>({
 const save = (page: Page) => button(page, 'Save for offline use (41 MB)');
 const ready = (page: Page) => page.getByText('Ready for offline use');
 async function repair(page: Page) {
-  await page.getByLabel('Choose an image').setInputFiles(busyPicture);
+  await page.getByLabel('Choose a photo').setInputFiles(busyPicture);
   await expect(stage(page)).toBeVisible();
   await markLogo(page);
   await removeButton(page).click();
@@ -102,7 +102,7 @@ test('a new version is offered on the start screen and loads when accepted', asy
 test('a new version never interrupts work, also when another tab accepts it', async ({ page, site, context }) => {
   await page.goto(site.url);
   await expect(save(page)).toBeVisible();
-  await page.getByLabel('Choose an image').setInputFiles(busyPicture);
+  await page.getByLabel('Choose a photo').setInputFiles(busyPicture);
   await markLogo(page);
   site.release();
   const other = await context.newPage();

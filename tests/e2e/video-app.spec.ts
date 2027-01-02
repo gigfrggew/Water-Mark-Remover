@@ -5,7 +5,7 @@ import { openSite } from './site';
 
 const clip = (name: string) => ({ name, mimeType: '', buffer: readFileSync(`tests/fixtures/video/${name}`) });
 async function openClip(page: Page, name = 'still.mp4') {
-  await page.getByLabel(/Choose an image or video|Open another image or video/).setInputFiles(clip(name));
+  await page.getByLabel(/Choose a photo or video|Open another image or video/).setInputFiles(clip(name));
   await expect(page.getByLabel('Frame to mark')).toBeVisible();
 }
 /** The clips are 320 x 180, centred, with the mark at x 200-280, y 120-150. */
@@ -43,7 +43,7 @@ test('a video goes from open to saved, with a preview on the way', async ({ page
   expect(file.length).toBeGreaterThan(10_000);
   expect(file.subarray(4, 8).toString()).toBe('ftyp');
   await page.reload();
-  await expect(page.getByLabel('Choose an image or video')).toBeAttached();
+  await expect(page.getByLabel('Choose a photo or video')).toBeAttached();
   await expect(page.getByText('% done')).toHaveCount(0); // saved, so nothing is unfinished
 });
 
@@ -94,7 +94,7 @@ test('an unfinished video can be thrown away', async ({ page }) => {
   await button(page, 'Discard').click();
   await expect(button(page, 'Discard')).toHaveCount(0); // it is gone once the pieces are
   await page.reload();
-  await expect(page.getByLabel('Choose an image or video')).toBeAttached();
+  await expect(page.getByLabel('Choose a photo or video')).toBeAttached();
   await expect(page.getByText('% done')).toHaveCount(0);
 });
 
@@ -245,9 +245,9 @@ test('a video that is too long says what the limit is, and keeps the current wor
 test('a browser without the video tools says so, and still opens pictures', async ({ page }) => {
   await page.addInitScript(() => { delete (window as any).VideoEncoder; });
   await page.goto('/');
-  await page.getByLabel('Choose an image or video').setInputFiles(clip('still.mp4'));
+  await page.getByLabel('Choose a photo or video').setInputFiles(clip('still.mp4'));
   await expect(page.getByRole('alert')).toContainText("can't edit videos");
-  await page.getByLabel('Choose an image or video').setInputFiles(picture);
+  await page.getByLabel('Choose a photo or video').setInputFiles(picture);
   await expect(removeButton(page)).toBeVisible();
 });
 

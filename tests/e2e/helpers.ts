@@ -8,7 +8,7 @@ export const removeButton = (page: Page) => button(page, 'Remove watermark');
 
 export async function openPicture(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Choose an image').setInputFiles(picture);
+  await page.getByLabel('Choose a photo').setInputFiles(picture);
   await expect(stage(page)).toBeVisible();
 }
 
